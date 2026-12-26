@@ -104,19 +104,18 @@ function handleStoreAction(): void {
  case 'read_notifications':
   $u=requireUser();q('UPDATE notifications SET read_at=NOW() WHERE user_id=? AND read_at IS NULL',[$u['id']]);redir('/?page=notifications');
  case 'profile':
-  $back='/?page=account';$u=requireUser();$name=val('name',120);$current=(string)($_POST['current']??'');$new=(string)($_POST['password']??'');
-  if($new!==''){
-   rate('pw_change_otp',6);
-   if(!password_verify($current,$u['password_hash']))throw new RuntimeException('Current password is incorrect.');
-   $p=passValue();confirmPassValue($p);
-   if($name!==$u['name'])q('UPDATE users SET name=? WHERE id=?',[$name,$u['id']]);
-   otpIssue('change_password',$u['email'],(int)$u['id'],['password_hash'=>password_hash($p,PASSWORD_DEFAULT)],'Confirm your ZillZill Clothes password change','Enter this code to confirm changing your account password.');
-   $_SESSION['pending_pw_change']=true;
-   flash('We sent a 6-digit verification code to '.$u['email'].' to confirm your password change.');redir($back);
-  }
+  $back='/?page=account&tab=profile#profile-settings';$u=requireUser();$name=val('name',120);
   q('UPDATE users SET name=? WHERE id=?',[$name,$u['id']]);flash('Profile updated.');redir($back);
+ case 'profile_pw_change':
+  $back='/?page=account&tab=password#profile-settings';$u=requireUser();rate('pw_change_otp',6);
+  $current=(string)($_POST['current']??'');
+  if(!password_verify($current,$u['password_hash']))throw new RuntimeException('Current password is incorrect.');
+  $p=passValue();confirmPassValue($p);
+  otpIssue('change_password',$u['email'],(int)$u['id'],['password_hash'=>password_hash($p,PASSWORD_DEFAULT)],'Confirm your ZillZill Clothes password change','Enter this code to confirm changing your account password.');
+  $_SESSION['pending_pw_change']=true;
+  flash('We sent a 6-digit verification code to '.$u['email'].' to confirm your password change.');redir($back);
  case 'profile_pw_verify':
-  $back='/?page=account';$u=requireUser();rate('pw_change_verify',10);
+  $back='/?page=account&tab=password#profile-settings';$u=requireUser();rate('pw_change_verify',10);
   $row=otpVerify('change_password',$u['email'],otpCodeValue());
   $hash=(string)($row['payload']['password_hash']??'');
   if($hash==='')throw new RuntimeException('Password change request expired. Please submit your new password again.');
@@ -125,11 +124,11 @@ function handleStoreAction(): void {
   unset($_SESSION['pending_pw_change']);
   flash('Password updated successfully.');redir($back);
  case 'profile_pw_resend':
-  $back='/?page=account';$u=requireUser();rate('pw_change_resend',6);
+  $back='/?page=account&tab=password#profile-settings';$u=requireUser();rate('pw_change_resend',6);
   otpResend('change_password',$u['email'],'Confirm your ZillZill Clothes password change','Enter this code to confirm changing your account password.');
   flash('A new 6-digit verification code was sent to '.$u['email'].'.');redir($back);
  case 'profile_pw_cancel':
-  $back='/?page=account';$u=requireUser();
+  $back='/?page=account&tab=password#profile-settings';$u=requireUser();
   otpClear('change_password',$u['email']);
   unset($_SESSION['pending_pw_change']);
   flash('Password change cancelled.');redir($back);
