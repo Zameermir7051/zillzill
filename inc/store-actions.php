@@ -5,20 +5,64 @@ function handleStoreAction(): void {
  switch($action){
  case 'register':
   $back='/?page=register';if(setting('store_open')!=='1')throw new RuntimeException('Registration will open when the store is ready.');if(($_POST['privacy_ack']??'')!=='1')throw new RuntimeException('Please review the privacy notice.');rate('register',6);$email=emailValue();$name=val('name',120);$pass=passValue();
-  q('INSERT INTO users(name,email,password_hash) VALUES (?,?,?)',[$name,$email,password_hash($pass,PASSWORD_DEFAULT)]);
-  loginUser(one('SELECT * FROM users WHERE id=?',[$db->lastInsertId()]));flash('Your account is ready.');redir('/?page=account');
+  if(one('SELECT id FROM users WHERE email=? LIMIT 1',[$email]))throw new RuntimeException('An account with this email already exists. Try signing in.');
+  otpIssue('signup',$email,null,['name'=>$name,'password_hash'=>password_hash($pass,PASSWORD_DEFAULT)],'Verify your ZillZill Clothes account','Enter this code to finish creating your ZillZill Clothes account.');
+  $_SESSION['pending_signup_email']=$email;
+  flash('We sent a 6-digit verification code to '.$email.'.');redir('/?page=register&step=verify');
+ case 'register_verify':
+  $back='/?page=register&step=verify';rate('register_verify',10);
+  $email=strtolower(trim((string)($_SESSION['pending_signup_email']??'')));
+  if($email===''){$back='/?page=register';throw new RuntimeException('Your signup session expired. Please register again.');}
+  $code=otpCodeValue();$row=otpVerify('signup',$email,$code);$payload=$row['payload'];
+  if(empty($payload['name'])||empty($payload['password_hash'])){$back='/?page=register';throw new RuntimeException('Signup details expired. Please register again.');}
+  $db->beginTransaction();
+  if(one('SELECT id FROM users WHERE email=? LIMIT 1',[$email]))throw new RuntimeException('An account with this email already exists. Try signing in.');
+  q('INSERT INTO users(name,email,password_hash) VALUES (?,?,?)',[(string)$payload['name'],$email,(string)$payload['password_hash']]);
+  $newId=(int)$db->lastInsertId();$db->commit();
+  unset($_SESSION['pending_signup_email']);
+  loginUser(one('SELECT * FROM users WHERE id=?',[$newId]));flash('Email verified. Your account is ready.');redir('/?page=account');
+ case 'register_resend':
+  $back='/?page=register&step=verify';rate('register_resend',6);
+  $email=strtolower(trim((string)($_SESSION['pending_signup_email']??'')));
+  if($email===''){$back='/?page=register';throw new RuntimeException('Your signup session expired. Please register again.');}
+  otpResend('signup',$email,'Verify your ZillZill Clothes account','Enter this code to finish creating your ZillZill Clothes account.');
+  flash('A new 6-digit verification code was sent to '.$email.'.');redir($back);
+ case 'register_cancel':
+  $email=strtolower(trim((string)($_SESSION['pending_signup_email']??'')));
+  if($email!=='')otpClear('signup',$email);
+  unset($_SESSION['pending_signup_email']);redir('/?page=register');
  case 'login':
   $back='/?page=login';$u=authenticate();loginUser($u);flash('Welcome back.');redir('/?page=account');
  case 'logout':
   unset($_SESSION['uid'],$_SESSION['session_version'],$_SESSION['cart'],$_SESSION['checkout_token']);session_regenerate_id(true);$_SESSION['csrf']=bin2hex(random_bytes(32));redir('/');
  case 'forgot':
-  $back='/?page=forgot';rate('reset',4);$email=emailValue();$u=one('SELECT id,email FROM users WHERE email=? AND active=1',[$email]);
+  $back='/?page=forgot';rate('reset',5);$email=emailValue();$u=one('SELECT id,email FROM users WHERE email=? AND active=1',[$email]);
   if($u&&mailConfigured()){
-   $token=bin2hex(random_bytes(32));$db->beginTransaction();q('DELETE FROM password_resets WHERE user_id=? OR expires_at<NOW()',[$u['id']]);q('INSERT INTO password_resets(token_hash,user_id,expires_at) VALUES (?,?,DATE_ADD(NOW(),INTERVAL 30 MINUTE))',[hash('sha256',$token),$u['id']]);$db->commit();
-   $link=rtrim($config['site_url'],'/').'/?page=reset&token='.$token;
-   try{sendEmail($u['email'],'Reset your ZillZill password',"Use this link within 30 minutes: ".$link."\nIf you did not request this, ignore this email.");}catch(Throwable $err){error_log('Password reset email unavailable');}
+   try{otpIssue('forgot_password',$u['email'],(int)$u['id'],[],'Your ZillZill Clothes password reset code','Enter this code to reset your ZillZill Clothes password.');}catch(Throwable $err){error_log('Password reset OTP email unavailable');}
   }
-  flash('If that account exists and email is configured, a reset link will be sent. Otherwise contact the store.');redir($back);
+  $_SESSION['pending_reset_email']=$email;
+  flash('If that account exists and email is configured, a 6-digit verification code has been sent.');redir('/?page=reset');
+ case 'forgot_resend':
+  $back='/?page=reset';rate('reset_resend',5);
+  $email=strtolower(trim((string)($_SESSION['pending_reset_email']??'')));
+  if($email===''){$back='/?page=forgot';throw new RuntimeException('Enter your email address first.');}
+  $u=one('SELECT id,email FROM users WHERE email=? AND active=1',[$email]);
+  if($u&&mailConfigured()){
+   try{otpResend('forgot_password',$u['email'],'Your ZillZill Clothes password reset code','Enter this code to reset your ZillZill Clothes password.');}catch(Throwable $err){if(strpos($err->getMessage(),'wait')!==false)throw $err;error_log('Password reset OTP resend unavailable');}
+  }
+  flash('If that account exists, a fresh verification code has been sent.');redir($back);
+ case 'reset_otp':
+  $back='/?page=reset';rate('reset_verify',10);$email=emailValue();$code=otpCodeValue();$pass=passValue();
+  $_SESSION['pending_reset_email']=$email;
+  $row=otpVerify('forgot_password',$email,$code);
+  $uid=(int)($row['user_id']??0);
+  if(!$uid)throw new RuntimeException('Account not found.');
+  $db->beginTransaction();
+  q('UPDATE users SET password_hash=?,session_version=session_version+1 WHERE id=? AND active=1',[password_hash($pass,PASSWORD_DEFAULT),$uid]);
+  q('DELETE FROM password_resets WHERE user_id=?',[$uid]);
+  $db->commit();
+  unset($_SESSION['pending_reset_email']);
+  flash('Password updated. Sign in with your new password.');redir('/?page=login');
  case 'reset':
   $token=val('token',64);$back='/?page=reset&token='.rawurlencode($token);$pass=passValue();$db->beginTransaction();
   $r=one('SELECT * FROM password_resets WHERE token_hash=? AND expires_at>NOW() FOR UPDATE',[hash('sha256',$token)]);
@@ -61,7 +105,34 @@ function handleStoreAction(): void {
   $u=requireUser();q('UPDATE notifications SET read_at=NOW() WHERE user_id=? AND read_at IS NULL',[$u['id']]);redir('/?page=notifications');
  case 'profile':
   $back='/?page=account';$u=requireUser();$name=val('name',120);$current=(string)($_POST['current']??'');$new=(string)($_POST['password']??'');
-  if($new!==''){if(!password_verify($current,$u['password_hash']))throw new RuntimeException('Current password is incorrect.');$p=passValue();q('UPDATE users SET name=?,password_hash=?,session_version=session_version+1 WHERE id=?',[$name,password_hash($p,PASSWORD_DEFAULT),$u['id']]);$_SESSION['session_version']=(int)$u['session_version']+1;}else q('UPDATE users SET name=? WHERE id=?',[$name,$u['id']]);flash('Profile updated.');redir($back);
+  if($new!==''){
+   rate('pw_change_otp',6);
+   if(!password_verify($current,$u['password_hash']))throw new RuntimeException('Current password is incorrect.');
+   $p=passValue();
+   if($name!==$u['name'])q('UPDATE users SET name=? WHERE id=?',[$name,$u['id']]);
+   otpIssue('change_password',$u['email'],(int)$u['id'],['password_hash'=>password_hash($p,PASSWORD_DEFAULT)],'Confirm your ZillZill Clothes password change','Enter this code to confirm changing your account password.');
+   $_SESSION['pending_pw_change']=true;
+   flash('We sent a 6-digit verification code to '.$u['email'].' to confirm your password change.');redir($back);
+  }
+  q('UPDATE users SET name=? WHERE id=?',[$name,$u['id']]);flash('Profile updated.');redir($back);
+ case 'profile_pw_verify':
+  $back='/?page=account';$u=requireUser();rate('pw_change_verify',10);
+  $row=otpVerify('change_password',$u['email'],otpCodeValue());
+  $hash=(string)($row['payload']['password_hash']??'');
+  if($hash==='')throw new RuntimeException('Password change request expired. Please submit your new password again.');
+  q('UPDATE users SET password_hash=?,session_version=session_version+1 WHERE id=?',[$hash,$u['id']]);
+  $_SESSION['session_version']=(int)$u['session_version']+1;
+  unset($_SESSION['pending_pw_change']);
+  flash('Password updated successfully.');redir($back);
+ case 'profile_pw_resend':
+  $back='/?page=account';$u=requireUser();rate('pw_change_resend',6);
+  otpResend('change_password',$u['email'],'Confirm your ZillZill Clothes password change','Enter this code to confirm changing your account password.');
+  flash('A new 6-digit verification code was sent to '.$u['email'].'.');redir($back);
+ case 'profile_pw_cancel':
+  $back='/?page=account';$u=requireUser();
+  otpClear('change_password',$u['email']);
+  unset($_SESSION['pending_pw_change']);
+  flash('Password change cancelled.');redir($back);
  case 'contact':
   $back='/?page=contact';rate('contact',6);ensureSupportSchema();
   $u=me();$name=val('name',120);$email=emailValue();$subject=val('subject',160);$orderNum=strtoupper(val('order_number',40,false));$message=val('message',3000);

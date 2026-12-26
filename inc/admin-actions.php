@@ -90,7 +90,28 @@ function adminAction(array $admin): void {
  case 'admin_logout':
   logoutAdmin();flash('Signed out of admin panel.');redir('/admin/index.php');
  case 'admin_password':
-  $back='/admin/index.php?page=settings';$current=(string)($_POST['current']??'');if(!password_verify($current,$admin['password_hash']))throw new RuntimeException('Current password does not match.');$pass=passValue();q('UPDATE users SET password_hash=?,session_version=session_version+1 WHERE id=?',[password_hash($pass,PASSWORD_DEFAULT),$admin['id']]);$_SESSION['admin_session_version']=(int)$admin['session_version']+1;flash('Administrator password updated.');redir($back);
+  $back='/admin/index.php?page=settings';rate('admin_pw_otp',6);$current=(string)($_POST['current']??'');if(!password_verify($current,$admin['password_hash']))throw new RuntimeException('Current password does not match.');$pass=passValue();
+  otpIssue('admin_change_password',$admin['email'],(int)$admin['id'],['password_hash'=>password_hash($pass,PASSWORD_DEFAULT)],'Confirm ZillZill administrator password change','Enter this code to confirm changing your ZillZill Clothes administrator password.');
+  $_SESSION['pending_admin_pw_change']=true;
+  flash('We sent a 6-digit verification code to '.$admin['email'].' to confirm your password change.');redir($back);
+ case 'admin_password_verify':
+  $back='/admin/index.php?page=settings';rate('admin_pw_verify',10);
+  $row=otpVerify('admin_change_password',$admin['email'],otpCodeValue());
+  $hash=(string)($row['payload']['password_hash']??'');
+  if($hash==='')throw new RuntimeException('Password change request expired. Please submit your new password again.');
+  q('UPDATE users SET password_hash=?,session_version=session_version+1 WHERE id=?',[$hash,$admin['id']]);
+  $_SESSION['admin_session_version']=(int)$admin['session_version']+1;
+  unset($_SESSION['pending_admin_pw_change']);
+  flash('Administrator password updated.');redir($back);
+ case 'admin_password_resend':
+  $back='/admin/index.php?page=settings';rate('admin_pw_resend',6);
+  otpResend('admin_change_password',$admin['email'],'Confirm ZillZill administrator password change','Enter this code to confirm changing your ZillZill Clothes administrator password.');
+  flash('A new 6-digit verification code was sent to '.$admin['email'].'.');redir($back);
+ case 'admin_password_cancel':
+  $back='/admin/index.php?page=settings';
+  otpClear('admin_change_password',$admin['email']);
+  unset($_SESSION['pending_admin_pw_change']);
+  flash('Administrator password change cancelled.');redir($back);
  default:throw new RuntimeException('Unknown management action.');
  }
  }catch(Throwable $err){if($db->inTransaction())$db->rollBack();flash(safeError($err),'error');redir($back);}
