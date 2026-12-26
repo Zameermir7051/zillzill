@@ -2,10 +2,10 @@
 require __DIR__.'/../inc/bootstrap.php';
 require __DIR__.'/../inc/view.php';
 require __DIR__.'/../inc/admin-actions.php';
-$u=me();
+$u=meAdmin();
 if(!$u||$u['role']!=='admin'){
  if($_SERVER['REQUEST_METHOD']==='POST'){
-  try{guard();$a=authenticate();if($a['role']!=='admin')throw new RuntimeException('Invalid administrator credentials.');loginUser($a);redir('/admin/index.php');}catch(Throwable $err){flash(safeError($err),'error');redir('/admin/index.php');}
+  try{guard();$a=authenticate();if($a['role']!=='admin')throw new RuntimeException('Invalid administrator credentials.');loginAdmin($a);redir('/admin/index.php');}catch(Throwable $err){flash(safeError($err),'error');redir('/admin/index.php');}
  }
  head('Administrator sign in',true);?><main class="wrap section"><div class="auth"><h1>Administrator sign in</h1><?php showFlash();?><form class="formbox" method="post"><?php action('admin_login');field('email','Email','','email',true,254);field('password','Password','','password',true,72);?><button class="btn">Sign in</button></form><a class="textlink" href="/">Go to storefront</a></div></main><?php foot(true);exit;
 }
