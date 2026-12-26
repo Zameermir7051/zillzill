@@ -87,8 +87,10 @@ function adminAction(array $admin): void {
   $back='/admin/index.php?page=settings';$ship=paise('shipping');$email=val('contact_email',254,false);if($email&&!filter_var($email,FILTER_VALIDATE_EMAIL))throw new RuntimeException('Invalid support email.');$policy=val('policy',10000);$privacy=val('privacy',10000);$open=isset($_POST['store_open'])?'1':'0';
   if($open==='1'&&(!$email||strlen($policy)<40||strlen($privacy)<40||!one('SELECT p.id FROM products p JOIN categories c ON c.id=p.category_id WHERE p.active=1 AND p.stock>0 AND c.active=1 LIMIT 1')))throw new RuntimeException('To open the store, enter a support email, approved policy and at least one stocked active product.');
   $db->beginTransaction();setSetting('store_open',$open);setSetting('shipping_paise',(string)$ship);setSetting('contact_email',$email);setSetting('policy',$policy);setSetting('privacy',$privacy);$db->commit();flash('Store settings saved.');redir($back);
+ case 'admin_logout':
+  logoutAdmin();flash('Signed out of admin panel.');redir('/admin/index.php');
  case 'admin_password':
-  $back='/admin/index.php?page=settings';$current=(string)($_POST['current']??'');if(!password_verify($current,$admin['password_hash']))throw new RuntimeException('Current password does not match.');$pass=passValue();q('UPDATE users SET password_hash=?,session_version=session_version+1 WHERE id=?',[password_hash($pass,PASSWORD_DEFAULT),$admin['id']]);$_SESSION['session_version']=(int)$admin['session_version']+1;flash('Administrator password updated.');redir($back);
+  $back='/admin/index.php?page=settings';$current=(string)($_POST['current']??'');if(!password_verify($current,$admin['password_hash']))throw new RuntimeException('Current password does not match.');$pass=passValue();q('UPDATE users SET password_hash=?,session_version=session_version+1 WHERE id=?',[password_hash($pass,PASSWORD_DEFAULT),$admin['id']]);$_SESSION['admin_session_version']=(int)$admin['session_version']+1;flash('Administrator password updated.');redir($back);
  default:throw new RuntimeException('Unknown management action.');
  }
  }catch(Throwable $err){if($db->inTransaction())$db->rollBack();flash(safeError($err),'error');redir($back);}

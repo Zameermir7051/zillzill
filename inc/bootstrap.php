@@ -49,8 +49,15 @@ function me(): ?array {
  if(!empty($_SESSION['uid'])){$u=one('SELECT * FROM users WHERE id=? AND active=1',[(int)$_SESSION['uid']]);if(!$u||(int)$u['session_version']!==(int)($_SESSION['session_version']??0)){unset($_SESSION['uid'],$_SESSION['session_version']);$u=null;}}
  return $u;
 }
-function requireUser(bool $admin=false): array {$u=me();if(!$u)redir($admin?'/admin/index.php':'/?page=login');if($admin&&$u['role']!=='admin'){http_response_code(403);exit('Admin access required.');}return $u;}
+function meAdmin(): ?array {
+ static $done=false,$u=null;if($done)return $u;$done=true;
+ if(!empty($_SESSION['admin_uid'])){$u=one("SELECT * FROM users WHERE id=? AND role='admin' AND active=1",[(int)$_SESSION['admin_uid']]);if(!$u||(int)$u['session_version']!==(int)($_SESSION['admin_session_version']??0)){unset($_SESSION['admin_uid'],$_SESSION['admin_session_version']);$u=null;}}
+ return $u;
+}
+function requireUser(bool $admin=false): array {$u=$admin?meAdmin():me();if(!$u)redir($admin?'/admin/index.php':'/?page=login');if($admin&&$u['role']!=='admin'){http_response_code(403);exit('Admin access required.');}return $u;}
 function loginUser(array $u): void {session_regenerate_id(true);$_SESSION['uid']=(int)$u['id'];$_SESSION['session_version']=(int)$u['session_version'];$_SESSION['csrf']=bin2hex(random_bytes(32));}
+function loginAdmin(array $u): void {session_regenerate_id(true);if((int)($_SESSION['uid']??0)===(int)$u['id'])unset($_SESSION['uid'],$_SESSION['session_version']);$_SESSION['admin_uid']=(int)$u['id'];$_SESSION['admin_session_version']=(int)$u['session_version'];$_SESSION['csrf']=bin2hex(random_bytes(32));}
+function logoutAdmin(): void {unset($_SESSION['admin_uid'],$_SESSION['admin_session_version']);session_regenerate_id(true);$_SESSION['csrf']=bin2hex(random_bytes(32));}
 function rate(string $type,int $max=8,int $minutes=15): void {
  $hash=hash('sha256',$type.'|'.($_SERVER['REMOTE_ADDR']??'unknown'));
  q('INSERT INTO login_attempts(key_hash,attempts,expires_at) VALUES (?,1,DATE_ADD(NOW(),INTERVAL '.$minutes.' MINUTE)) ON DUPLICATE KEY UPDATE attempts=IF(expires_at<NOW(),1,attempts+1),expires_at=IF(expires_at<NOW(),DATE_ADD(NOW(),INTERVAL '.$minutes.' MINUTE),expires_at)',[$hash]);
