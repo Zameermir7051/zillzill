@@ -1,6 +1,6 @@
 <?php
 function adminAction(array $admin): void {
- global $db;guard();$a=val('action',40);$back='/admin/index.php';
+ global $db,$config;guard();$a=val('action',40);$back='/admin/index.php';
  try{
  switch($a){
  case 'product_save':
@@ -55,6 +55,30 @@ function adminAction(array $admin): void {
   $back='/admin/index.php?page=mail';rate('test_email',5);if(!mailConfigured())throw new RuntimeException('Complete email configuration first.');$mid=queueEmail($admin['email'],'ZillZill order email test','This confirms that the store can pass transactional email to the configured provider.');flash(sendQueued($mid)?'Test email accepted by provider. Check your inbox.':'Test failed. Check the delivery queue.');redir($back);
  case 'retry_mail':
   $back='/admin/index.php?page=mail';$id=intValue('id',1,2147483647);flash(sendQueued($id)?'Email sent to provider.':'Email not sent; check configuration or retry later.');redir($back);
+ case 'ticket_reply':
+  ensureSupportSchema();$id=intValue('id',1,2147483647);$back='/admin/index.php?page=ticket&id='.$id;
+  $message=val('message',3000);$status=val('status',20);
+  if(!in_array($status,['open','answered','closed'],true))throw new RuntimeException('Invalid ticket status.');
+  $db->beginTransaction();
+  $t=one('SELECT * FROM support_tickets WHERE id=? FOR UPDATE',[$id]);if(!$t)throw new RuntimeException('Support ticket not found.');
+  q('INSERT INTO support_replies(ticket_id,sender_type,sender_name,message) VALUES (?,?,?,?)',[$id,'admin',$admin['name'],$message]);
+  q('UPDATE support_tickets SET status=?,updated_at=NOW() WHERE id=?',[$status,$id]);
+  $title='Support reply on '.$t['ticket_number'];
+  $preview=strlen($message)>160?substr($message,0,160).'...':$message;
+  $custUid=!empty($t['user_id'])?(int)$t['user_id']:0;
+  if(!$custUid){$cu=one('SELECT id FROM users WHERE LOWER(email)=? AND active=1 LIMIT 1',[strtolower((string)$t['email'])]);if($cu)$custUid=(int)$cu['id'];}
+  if($custUid)notif($custUid,null,$title,$preview);
+  $trackLink=rtrim((string)($config['site_url']??''),'/').'/?page=ticket&number='.rawurlencode($t['ticket_number']);
+  $mailBody="You have a new reply from ZillZill Clothes Support.\n\nTicket: ".$t['ticket_number']."\nSubject: ".$t['subject']."\nStatus: ".supportStatusLabel($status)."\n\nReply:\n".$message."\n\nView full conversation and reply here:\n".$trackLink;
+  $emails=[queueEmail($t['email'],$title.': '.$t['subject'],$mailBody)];
+  $db->commit();deliver($emails);
+  flash('Reply sent to customer.');redir($back);
+ case 'ticket_status':
+  ensureSupportSchema();$id=intValue('id',1,2147483647);$back='/admin/index.php?page=ticket&id='.$id;
+  $status=val('status',20);if(!in_array($status,['open','answered','closed'],true))throw new RuntimeException('Invalid ticket status.');
+  $t=supportFindTicketById($id);if(!$t)throw new RuntimeException('Support ticket not found.');
+  q('UPDATE support_tickets SET status=?,updated_at=NOW() WHERE id=?',[$status,$id]);
+  flash('Ticket status updated to '.supportStatusLabel($status).'.');redir($back);
  case 'contact_toggle':
   $back='/admin/index.php?page=messages';$id=intValue('id',1,2147483647);q('UPDATE contacts SET resolved=1-resolved WHERE id=?',[$id]);flash('Message updated.');redir($back);
  case 'subscriber_remove':

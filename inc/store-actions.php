@@ -63,21 +63,63 @@ function handleStoreAction(): void {
   $back='/?page=account';$u=requireUser();$name=val('name',120);$current=(string)($_POST['current']??'');$new=(string)($_POST['password']??'');
   if($new!==''){if(!password_verify($current,$u['password_hash']))throw new RuntimeException('Current password is incorrect.');$p=passValue();q('UPDATE users SET name=?,password_hash=?,session_version=session_version+1 WHERE id=?',[$name,password_hash($p,PASSWORD_DEFAULT),$u['id']]);$_SESSION['session_version']=(int)$u['session_version']+1;}else q('UPDATE users SET name=? WHERE id=?',[$name,$u['id']]);flash('Profile updated.');redir($back);
  case 'contact':
-  $back='/?page=contact';rate('contact',5);$name=val('name',120);$email=emailValue();$message=val('message',3000);
-  $db->beginTransaction();q('INSERT INTO contacts(name,email,message) VALUES (?,?,?)',[$name,$email,$message]);
-  $title='New customer message: '.substr($name,0,80);
-  $preview=strlen($message)>160?substr($message,0,160).'...':$message;
+  $back='/?page=contact';rate('contact',6);ensureSupportSchema();
+  $u=me();$name=val('name',120);$email=emailValue();$subject=val('subject',160);$orderNum=strtoupper(val('order_number',40,false));$message=val('message',3000);
+  $ticketNumber=supportGenerateNumber();$uid=$u?(int)$u['id']:null;
+  $db->beginTransaction();
+  q('INSERT INTO support_tickets(ticket_number,user_id,name,email,order_number,subject,status) VALUES (?,?,?,?,?,?,?)',[$ticketNumber,$uid,$name,$email,$orderNum,$subject,'open']);
+  $tid=(int)$db->lastInsertId();
+  q('INSERT INTO support_replies(ticket_id,sender_type,sender_name,message) VALUES (?,?,?,?)',[$tid,'customer',$name,$message]);
+  $title='New support ticket '.$ticketNumber.': '.substr($subject,0,80);
+  $preview=strlen($message)>140?substr($message,0,140).'...':$message;
   $notifMsg=substr($name.' ('.$email.'): '.$preview,0,250);
-  $mailBody="New customer message on ZillZill Clothes\n\nFrom: ".$name."\nEmail: ".$email."\n\nMessage:\n".$message."\n\nOpen Messages in the admin panel to review and resolve it.";
+  $adminBody="New support ticket on ZillZill Clothes\n\nTicket: ".$ticketNumber."\nSubject: ".$subject.($orderNum?"\nOrder: ".$orderNum:'')."\nFrom: ".$name."\nEmail: ".$email."\n\nMessage:\n".$message."\n\nReply in the admin panel under Messages.";
   $emails=[];$sentTo=[];
   foreach(all("SELECT id,email FROM users WHERE role='admin' AND active=1") as $a){
    notif((int)$a['id'],null,$title,$notifMsg);
    $addr=strtolower((string)$a['email']);
-   if($addr!==''&&!isset($sentTo[$addr])){$emails[]=queueEmail($a['email'],$title,$mailBody);$sentTo[$addr]=true;}
+   if($addr!==''&&!isset($sentTo[$addr])){$emails[]=queueEmail($a['email'],$title,$adminBody);$sentTo[$addr]=true;}
   }
   $support=strtolower(trim(setting('contact_email')));
-  if($support!==''&&filter_var($support,FILTER_VALIDATE_EMAIL)&&!isset($sentTo[$support])){$emails[]=queueEmail($support,$title,$mailBody);}
-  $db->commit();deliver($emails);flash('Your message has been received.');redir($back);
+  if($support!==''&&filter_var($support,FILTER_VALIDATE_EMAIL)&&!isset($sentTo[$support])){$emails[]=queueEmail($support,$title,$adminBody);}
+  $trackLink=rtrim((string)($config['site_url']??''),'/').'/?page=ticket&number='.rawurlencode($ticketNumber);
+  $custBody="We have received your support request on ZillZill Clothes.\n\nTicket number: ".$ticketNumber."\nSubject: ".$subject."\n\nTrack your ticket and view replies here:\n".$trackLink."\n\nKeep your ticket number and email address handy to check status updates.";
+  $emails[]=queueEmail($email,'Support ticket received: '.$ticketNumber,$custBody);
+  $db->commit();
+  supportRememberTicket($ticketNumber,$email);
+  deliver($emails);
+  flash('Support ticket '.$ticketNumber.' created. Save this number to track replies.');
+  redir('/?page=ticket&number='.rawurlencode($ticketNumber));
+ case 'ticket_track':
+  $back='/?page=ticket';rate('ticket_track',12);ensureSupportSchema();
+  $ticketNumber=strtoupper(val('ticket_number',32));$email=emailValue();
+  $t=supportFindTicket($ticketNumber);
+  if(!$t||strtolower((string)$t['email'])!==$email)throw new RuntimeException('No support ticket found matching that ticket number and email.');
+  supportRememberTicket($ticketNumber,$email);
+  redir('/?page=ticket&number='.rawurlencode($ticketNumber));
+ case 'ticket_reply':
+  $ticketNumber=strtoupper(val('ticket_number',32));$back='/?page=ticket&number='.rawurlencode($ticketNumber);
+  rate('ticket_reply',10);ensureSupportSchema();
+  $u=me();$t=supportFindTicket($ticketNumber);
+  if(!$t||!supportCanAccessTicket($t,$u))throw new RuntimeException('Support ticket not found.');
+  $message=val('message',3000);$senderName=$u?$u['name']:$t['name'];
+  $db->beginTransaction();
+  q('INSERT INTO support_replies(ticket_id,sender_type,sender_name,message) VALUES (?,?,?,?)',[(int)$t['id'],'customer',$senderName,$message]);
+  q("UPDATE support_tickets SET status='open',updated_at=NOW() WHERE id=?",[(int)$t['id']]);
+  $title='Reply on ticket '.$t['ticket_number'].': '.substr($t['subject'],0,70);
+  $preview=strlen($message)>140?substr($message,0,140).'...':$message;
+  $notifMsg=substr($senderName.' ('.$t['email'].'): '.$preview,0,250);
+  $adminBody="Customer replied to support ticket ".$t['ticket_number']."\n\nSubject: ".$t['subject']."\nFrom: ".$senderName." (".$t['email'].")\n\nReply:\n".$message."\n\nOpen Messages in the admin panel to respond.";
+  $emails=[];$sentTo=[];
+  foreach(all("SELECT id,email FROM users WHERE role='admin' AND active=1") as $a){
+   notif((int)$a['id'],null,$title,$notifMsg);
+   $addr=strtolower((string)$a['email']);
+   if($addr!==''&&!isset($sentTo[$addr])){$emails[]=queueEmail($a['email'],$title,$adminBody);$sentTo[$addr]=true;}
+  }
+  $support=strtolower(trim(setting('contact_email')));
+  if($support!==''&&filter_var($support,FILTER_VALIDATE_EMAIL)&&!isset($sentTo[$support])){$emails[]=queueEmail($support,$title,$adminBody);}
+  $db->commit();deliver($emails);
+  flash('Your reply has been sent.');redir($back);
  case 'subscribe':
   $back='/';rate('subscribe',8);$email=emailValue();q('INSERT IGNORE INTO subscribers(email) VALUES (?)',[$email]);flash('Your subscription was saved.');redir('/');
  case 'unsubscribe':

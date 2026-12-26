@@ -144,8 +144,8 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
  }else handleStoreAction();
 }
 
-$page=(string)($_GET['page']??'home');$u=me();$private=['account','addresses','wishlist','notifications','order','checkout'];if(in_array($page,$private,true)&&!$u)redir('/?page=login');
-$names=['home'=>'Style, made effortless','shop'=>'Shop','product'=>'Product','cart'=>'Shopping bag','checkout'=>'Checkout','login'=>'Sign in','register'=>'Create account','forgot'=>'Reset password','reset'=>'Set new password','account'=>'My account','addresses'=>'Saved addresses','wishlist'=>'Wishlist','notifications'=>'Notifications','order'=>'Order details','about'=>'Our story','contact'=>'Contact us','policy'=>'Shipping & returns','privacy'=>'Privacy'];
+$page=(string)($_GET['page']??'home');$u=me();$private=['account','addresses','wishlist','notifications','order','checkout','tickets'];if(in_array($page,$private,true)&&!$u)redir('/?page=login');
+$names=['home'=>'Style, made effortless','shop'=>'Shop','product'=>'Product','cart'=>'Shopping bag','checkout'=>'Checkout','login'=>'Sign in','register'=>'Create account','forgot'=>'Reset password','reset'=>'Set new password','account'=>'My account','addresses'=>'Saved addresses','wishlist'=>'Wishlist','notifications'=>'Notifications','order'=>'Order details','about'=>'Our story','contact'=>'Contact & support','ticket'=>'Track support ticket','tickets'=>'Support tickets','policy'=>'Shipping & returns','privacy'=>'Privacy'];
 if(!isset($names[$page])){http_response_code(404);$page='notfound';}
 $p=null;if($page==='product'){$p=product(max(0,(int)($_GET['id']??0)));if(!$p)http_response_code(404);}
 head($p?$p['name']:($names[$page]??'Not found'));
@@ -177,16 +177,105 @@ case 'checkout':
 case 'login':case 'register':case 'forgot':case 'reset':
  ?><div class="auth"><h1><?=e($names[$page])?></h1><form class="formbox" method="post"><?php action($page);if($page==='register')field('name','Full name','','text',true,120);if($page!=='reset'): field('email','Email address','','email',true,254);else:?><input type="hidden" name="token" value="<?=e($_GET['token']??'')?>"><?php endif;if($page!=='forgot')field('password',$page==='login'?'Password':'Password (12–72 characters)','','password',true,72);if($page==='register'):?><label class="check"><input type="checkbox" name="privacy_ack" value="1" required>I have read the <a href="/?page=privacy" target="_blank" rel="noopener">privacy notice</a>.</label><?php endif;?><button class="btn"><?=e($names[$page])?></button></form><?php if($page==='login'):?><p><a class="textlink" href="/?page=register">Create account</a> · <a class="textlink" href="/?page=forgot">Forgot password?</a></p><?php else:?><a class="textlink" href="/?page=login">Back to sign in</a><?php endif;?></div><?php break;
 case 'account':
- ?><h1>Welcome, <?=e($u['name'])?></h1><div class="account-links"><a class="btn light" href="/?page=wishlist">Wishlist</a><a class="btn light" href="/?page=addresses">Addresses</a><a class="btn light" href="/?page=notifications">Notifications</a><?php if($u['role']==='admin'):?><a class="btn" href="/admin/index.php">Admin control panel</a><?php endif;?><form method="post"><?php action('logout')?><button class="btn light">Sign out</button></form></div><div class="two-col"><div><h2>Your orders</h2><?php $os=all('SELECT * FROM orders WHERE user_id=? ORDER BY id DESC LIMIT 100',[$u['id']]);if(!$os):?><div class="empty">You haven't placed an order yet.</div><?php endif;foreach($os as $o):?><article class="notice-item"><div><strong><?=e($o['order_number'])?></strong><p><?=money($o['total_paise'])?> · <?=e(stateLabel($o['status']))?></p><small><?=e($o['created_at'])?> UTC</small></div><a class="textlink" href="/?page=order&number=<?=e($o['order_number'])?>">Details</a></article><?php endforeach;?></div><div><h2>Profile settings</h2><form class="formbox" method="post"><?php action('profile');field('name','Name',$u['name'],'text',true,120);?><p>Email: <?=e($u['email'])?></p><?php field('current','Current password (if changing)','','password',false,72);field('password','New password (optional)','','password',false,72);?><button class="btn">Save profile</button></form><?php if(one('SELECT email FROM subscribers WHERE email=?',[$u['email']])):?><form method="post"><?php action('unsubscribe')?><button class="linkbutton">Unsubscribe from mailing list</button></form><?php endif;?></div></div><?php break;
+ ?><h1>Welcome, <?=e($u['name'])?></h1><div class="account-links"><a class="btn light" href="/?page=wishlist">Wishlist</a><a class="btn light" href="/?page=addresses">Addresses</a><a class="btn light" href="/?page=tickets">Support tickets</a><a class="btn light" href="/?page=notifications">Notifications</a><?php if($u['role']==='admin'):?><a class="btn" href="/admin/index.php">Admin control panel</a><?php endif;?><form method="post"><?php action('logout')?><button class="btn light">Sign out</button></form></div><div class="two-col"><div><h2>Your orders</h2><?php $os=all('SELECT * FROM orders WHERE user_id=? ORDER BY id DESC LIMIT 100',[$u['id']]);if(!$os):?><div class="empty">You haven't placed an order yet.</div><?php endif;foreach($os as $o):?><article class="notice-item"><div><strong><?=e($o['order_number'])?></strong><p><?=money($o['total_paise'])?> · <?=e(stateLabel($o['status']))?></p><small><?=e($o['created_at'])?> UTC</small></div><a class="textlink" href="/?page=order&number=<?=e($o['order_number'])?>">Details</a></article><?php endforeach;?></div><div><h2>Profile settings</h2><form class="formbox" method="post"><?php action('profile');field('name','Name',$u['name'],'text',true,120);?><p>Email: <?=e($u['email'])?></p><?php field('current','Current password (if changing)','','password',false,72);field('password','New password (optional)','','password',false,72);?><button class="btn">Save profile</button></form><?php if(one('SELECT email FROM subscribers WHERE email=?',[$u['email']])):?><form method="post"><?php action('unsubscribe')?><button class="linkbutton">Unsubscribe from mailing list</button></form><?php endif;?></div></div><?php break;
 case 'addresses': addressBookPage($u);break;
 case 'wishlist':
  ?><h1>Your wishlist</h1><?php $ps=all('SELECT p.* FROM wishlist w JOIN products p ON p.id=w.product_id JOIN categories c ON p.category_id=c.id WHERE w.user_id=? AND p.active=1 AND c.active=1',[$u['id']]);if(!$ps):?><div class="empty">Nothing saved yet.</div><?php else:?><div class="products"><?php foreach($ps as $x)productCard($x);?></div><?php endif;break;
 case 'notifications': notificationsList($u);break;
 case 'order':
  $o=one('SELECT * FROM orders WHERE order_number=? AND user_id=?',[(string)($_GET['number']??''),$u['id']]);if(!$o):?><h1>Order not found</h1><?php break;endif;?>
- <h1>Order <?=e($o['order_number'])?></h1><div class="two-col"><div><div class="notice-item"><div><strong>Status: <?=e(stateLabel($o['status']))?></strong><p>Cash on delivery · <?=e(stateLabel($o['payment_status']))?></p><?php if($o['tracking']):?><p>Tracking: <?=e($o['tracking'])?></p><?php endif;?></div></div><?php foreach(all('SELECT * FROM order_items WHERE order_id=?',[$o['id']]) as $i):?><article class="notice-item"><div><strong><?=e($i['product_name'])?></strong><p><?=e($i['size'])?> · <?=e($i['sku'])?> · Qty <?=$i['quantity']?></p></div><strong><?=money($i['quantity']*$i['price_paise'])?></strong></article><?php endforeach;?></div><aside class="summary"><h2>Order details</h2><p><?=e($o['customer_name'])?></p><p><?=e($o['address'])?></p><p><?=e($o['phone'])?></p><p>Subtotal: <?=money($o['subtotal_paise'])?></p><p>Shipping: <?=money($o['shipping_paise'])?></p><h3>Total: <?=money($o['total_paise'])?></h3></aside></div><?php break;
+ <h1>Order <?=e($o['order_number'])?></h1><div class="two-col"><div><div class="notice-item"><div><strong>Status: <?=e(stateLabel($o['status']))?></strong><p>Cash on delivery · <?=e(stateLabel($o['payment_status']))?></p><?php if($o['tracking']):?><p>Tracking: <?=e($o['tracking'])?></p><?php endif;?></div></div><?php foreach(all('SELECT * FROM order_items WHERE order_id=?',[$o['id']]) as $i):?><article class="notice-item"><div><strong><?=e($i['product_name'])?></strong><p><?=e($i['size'])?> · <?=e($i['sku'])?> · Qty <?=$i['quantity']?></p></div><strong><?=money($i['quantity']*$i['price_paise'])?></strong></article><?php endforeach;?></div><aside class="summary"><h2>Order details</h2><p><?=e($o['customer_name'])?></p><p><?=e($o['address'])?></p><p><?=e($o['phone'])?></p><p>Subtotal: <?=money($o['subtotal_paise'])?></p><p>Shipping: <?=money($o['shipping_paise'])?></p><h3>Total: <?=money($o['total_paise'])?></h3><p><a class="textlink" href="/?page=contact&amp;order=<?=rawurlencode($o['order_number'])?>">Need help with this order?</a></p></aside></div><?php break;
 case 'about':?><h1>Our story</h1><section class="split"><img src="/assets/story.webp" alt="ZillZill collection"><div class="split-copy"><h2>Made for the way you live.</h2><p>ZillZill Clothes brings together everyday styles and accessories. Explore our collection and contact us for more information.</p></div></section><?php break;
-case 'contact':?><h1>Contact us</h1><div class="two-col"><form class="formbox" method="post"><?php action('contact');field('name','Your name','','text',true,120);field('email','Email','','email',true,254);?><label>Message<textarea name="message" maxlength="3000" required></textarea></label><button class="btn">Send message</button></form><div><h2>Customer support</h2><p>Use the form to reach the store team. Your message is saved for the administrator.</p></div></div><?php break;
+case 'contact':
+ $prefillOrder=strtoupper(substr(trim((string)($_GET['order']??'')),0,40));?>
+ <h1>Contact &amp; support</h1>
+ <div class="two-col">
+  <form class="formbox" method="post">
+   <h2>Create a support ticket</h2>
+   <?php action('contact');field('name','Your name',$u['name']??'','text',true,120);field('email','Email',$u['email']??'','email',true,254);field('order_number','Order number (optional)',$prefillOrder,'text',false,40);field('subject','Subject','','text',true,160);?>
+   <label>Message<textarea name="message" maxlength="3000" required></textarea></label>
+   <button class="btn">Create support ticket</button>
+  </form>
+  <div>
+   <form class="formbox" method="post">
+    <h2>Track a ticket</h2>
+    <p class="small">Enter your ticket number (e.g. SUP-1A2B3C4D) and the email you used to view status and replies.</p>
+    <?php action('ticket_track');field('ticket_number','Ticket number','','text',true,32);field('email','Email',$u['email']??'','email',true,254);?>
+    <button class="btn light">Track ticket</button>
+   </form>
+   <?php if($u):?><p><a class="textlink" href="/?page=tickets">View all your support tickets</a></p><?php endif;?>
+  </div>
+ </div><?php break;
+case 'tickets':
+ $ts=supportUserTickets($u);?>
+ <div class="section-head"><h1>Your support tickets</h1><a class="btn" href="/?page=contact">New ticket</a></div>
+ <?php if(!$ts):?><div class="empty">You haven't created any support tickets yet. <a class="textlink" href="/?page=contact">Contact support</a></div>
+ <?php else: foreach($ts as $t):?>
+ <article class="notice-item">
+  <div>
+   <strong><?=e($t['ticket_number'])?> · <?=e($t['subject'])?></strong>
+   <p><span class="ticket-status status-<?=e($t['status'])?>"><?=e(supportStatusLabel($t['status']))?></span><?php if($t['order_number']):?> · Order <?=e($t['order_number'])?><?php endif;?> · <?=(int)$t['reply_count']?> <?=(int)$t['reply_count']===1?'message':'messages'?></p>
+   <small>Updated <?=e($t['updated_at'])?> UTC</small>
+  </div>
+  <a class="textlink" href="/?page=ticket&amp;number=<?=rawurlencode($t['ticket_number'])?>">View &amp; reply</a>
+ </article>
+ <?php endforeach; endif; break;
+case 'ticket':
+ $num=strtoupper(trim((string)($_GET['number']??'')));
+ $t=$num!==''?supportFindTicket($num):null;
+ $allowed=$t&&supportCanAccessTicket($t,$u);
+ if(!$allowed):?>
+ <div class="auth">
+  <h1>Track support ticket</h1>
+  <p>Enter your ticket number and email address to view your support conversation and replies.</p>
+  <form class="formbox" method="post">
+   <?php action('ticket_track');field('ticket_number','Ticket number',$num,'text',true,32);field('email','Email',$u['email']??'','email',true,254);?>
+   <button class="btn">Track ticket</button>
+  </form>
+  <p><a class="textlink" href="/?page=contact">Create a new support ticket</a><?php if($u):?> · <a class="textlink" href="/?page=tickets">My support tickets</a><?php endif;?></p>
+ </div>
+ <?php else:
+  $replies=supportReplies((int)$t['id']);?>
+  <div class="section-head">
+   <div>
+    <div class="eyebrow"><?=e($t['ticket_number'])?></div>
+    <h1><?=e($t['subject'])?></h1>
+   </div>
+   <span class="ticket-status status-<?=e($t['status'])?>"><?=e(supportStatusLabel($t['status']))?></span>
+  </div>
+  <div class="two-col">
+   <div>
+    <div class="ticket-thread">
+     <?php foreach($replies as $r):?>
+     <article class="ticket-msg <?=$r['sender_type']==='admin'?'is-admin':'is-customer'?>">
+      <div class="ticket-msg-head">
+       <strong><?=$r['sender_type']==='admin'?'ZillZill Support ('.e($r['sender_name']).')':e($r['sender_name'])?></strong>
+       <small><?=e($r['created_at'])?> UTC</small>
+      </div>
+      <p><?=nl2br(e($r['message']))?></p>
+     </article>
+     <?php endforeach;?>
+    </div>
+    <form class="formbox" method="post">
+     <?php action('ticket_reply')?><input type="hidden" name="ticket_number" value="<?=e($t['ticket_number'])?>">
+     <h2><?=$t['status']==='closed'?'Reopen &amp; send a follow-up':'Send a reply'?></h2>
+     <label>Your reply<textarea name="message" maxlength="3000" required placeholder="Add more details or reply to our support team..."></textarea></label>
+     <button class="btn">Send reply</button>
+    </form>
+   </div>
+   <aside class="summary">
+    <h2>Ticket details</h2>
+    <p><strong>Ticket:</strong> <?=e($t['ticket_number'])?></p>
+    <p><strong>Status:</strong> <?=e(supportStatusLabel($t['status']))?></p>
+    <p><strong>Name:</strong> <?=e($t['name'])?></p>
+    <p><strong>Email:</strong> <?=e($t['email'])?></p>
+    <?php if($t['order_number']):?><p><strong>Order:</strong> <?=e($t['order_number'])?></p><?php endif;?>
+    <p><strong>Created:</strong> <?=e($t['created_at'])?> UTC</p>
+    <p><strong>Last updated:</strong> <?=e($t['updated_at'])?> UTC</p>
+    <?php if($u):?><p><a class="textlink" href="/?page=tickets">Back to all tickets</a></p><?php endif;?>
+   </aside>
+  </div>
+ <?php endif; break;
 case 'policy':?><h1>Shipping and returns</h1><div class="copy"><p><?=nl2br(e(setting('policy')))?></p><p>Shipping fee: <?=money(setting('shipping_paise','0'))?>. Payment by cash on delivery.</p></div><?php break;
 case 'privacy':?><h1>Privacy</h1><div class="copy"><p><?=nl2br(e(setting('privacy')))?></p><a class="textlink" href="/?page=contact">Contact the store</a></div><?php break;
 default:?><h1>Page not found</h1><a class="btn" href="/">Back home</a><?php endswitch;?></div><?php endif;?>

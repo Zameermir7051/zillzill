@@ -99,3 +99,4 @@ function uploadImage(string $old=''): string {
  if(!move_uploaded_file($f['tmp_name'],dirname(__DIR__).$path))throw new RuntimeException('Unable to save image.');return $path;
 }
 function safeError(Throwable $e): string {if($e instanceof PDOException){error_log('ZillZill database operation failed: '.$e->getCode());return 'Could not save the request. Check for duplicate records or database configuration.';}return $e instanceof RuntimeException?$e->getMessage():'Something went wrong. Please try again.';}
+require_once __DIR__.'/support.php';

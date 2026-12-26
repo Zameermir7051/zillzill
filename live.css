@@ -38,3 +38,15 @@
  .storefront-nav>.logo{font-size:22px}
  .storefront-nav>.logo small{font-size:7px;letter-spacing:1.5px}
 }
+
+/* Support ticket badges and conversation thread */
+.ticket-status{display:inline-block;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:4px 10px;border:1px solid var(--line);background:#faf8f4;color:var(--ink)}
+.ticket-status.status-open{background:#fff3ee;border-color:#e0a58f;color:#a03b14}
+.ticket-status.status-answered{background:#edf5ea;border-color:#bfd2bd;color:#285139}
+.ticket-status.status-closed{background:#efede9;border-color:#ccc7be;color:#6d6b65}
+.ticket-thread{display:grid;gap:14px;margin-bottom:24px}
+.ticket-msg{padding:18px;border:1px solid var(--line);background:#fff;overflow-wrap:anywhere}
+.ticket-msg.is-admin{border-left:4px solid var(--accent);background:#faf8f4}
+.ticket-msg.is-customer{border-left:4px solid var(--ink)}
+.ticket-msg-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:8px}
+.ticket-msg p{margin:0;line-height:1.6}
