@@ -64,7 +64,20 @@ function handleStoreAction(): void {
   if($new!==''){if(!password_verify($current,$u['password_hash']))throw new RuntimeException('Current password is incorrect.');$p=passValue();q('UPDATE users SET name=?,password_hash=?,session_version=session_version+1 WHERE id=?',[$name,password_hash($p,PASSWORD_DEFAULT),$u['id']]);$_SESSION['session_version']=(int)$u['session_version']+1;}else q('UPDATE users SET name=? WHERE id=?',[$name,$u['id']]);flash('Profile updated.');redir($back);
  case 'contact':
   $back='/?page=contact';rate('contact',5);$name=val('name',120);$email=emailValue();$message=val('message',3000);
-  $db->beginTransaction();q('INSERT INTO contacts(name,email,message) VALUES (?,?,?)',[$name,$email,$message]);foreach(all("SELECT id FROM users WHERE role='admin' AND active=1") as $a)notif((int)$a['id'],null,'New customer message','Open Messages in the admin panel.');$db->commit();flash('Your message has been received.');redir($back);
+  $db->beginTransaction();q('INSERT INTO contacts(name,email,message) VALUES (?,?,?)',[$name,$email,$message]);
+  $title='New customer message: '.substr($name,0,80);
+  $preview=strlen($message)>160?substr($message,0,160).'...':$message;
+  $notifMsg=substr($name.' ('.$email.'): '.$preview,0,250);
+  $mailBody="New customer message on ZillZill Clothes\n\nFrom: ".$name."\nEmail: ".$email."\n\nMessage:\n".$message."\n\nOpen Messages in the admin panel to review and resolve it.";
+  $emails=[];$sentTo=[];
+  foreach(all("SELECT id,email FROM users WHERE role='admin' AND active=1") as $a){
+   notif((int)$a['id'],null,$title,$notifMsg);
+   $addr=strtolower((string)$a['email']);
+   if($addr!==''&&!isset($sentTo[$addr])){$emails[]=queueEmail($a['email'],$title,$mailBody);$sentTo[$addr]=true;}
+  }
+  $support=strtolower(trim(setting('contact_email')));
+  if($support!==''&&filter_var($support,FILTER_VALIDATE_EMAIL)&&!isset($sentTo[$support])){$emails[]=queueEmail($support,$title,$mailBody);}
+  $db->commit();deliver($emails);flash('Your message has been received.');redir($back);
  case 'subscribe':
   $back='/';rate('subscribe',8);$email=emailValue();q('INSERT IGNORE INTO subscribers(email) VALUES (?)',[$email]);flash('Your subscription was saved.');redir('/');
  case 'unsubscribe':
