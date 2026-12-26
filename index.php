@@ -155,7 +155,6 @@ head($p?$p['name']:($names[$page]??'Not found'));
 <?php if(isset($_SESSION['flash'])):?><div class="wrap"><?php showFlash();?></div><?php endif;?>
 <section class="hero"><div class="hero-text"><div class="eyebrow">The everyday collection</div><h1>Style, made<br>effortless.</h1><p>Elevated essentials for wherever life takes you. Discover timeless silhouettes and everyday pieces.</p><a class="btn" href="/?page=shop">Shop the collection</a></div><img src="/assets/hero.webp" alt="Two models in contemporary fashion"></section>
 <section class="section wrap"><div class="section-head"><h2>Shop the collection</h2><a class="textlink" href="/?page=shop">View all</a></div><?php $ps=all('SELECT p.* FROM products p JOIN categories c ON c.id=p.category_id WHERE p.active=1 AND c.active=1 ORDER BY p.created_at DESC,p.id DESC LIMIT 8');if(!$ps):?><div class="empty">Our collection is being prepared. Check back soon.</div><?php else:?><div class="products"><?php foreach($ps as $x)productCard($x);?></div><?php endif;?></section>
-<section class="split"><img src="/assets/story.webp" alt="Contemporary clothing collection"><div class="split-copy"><h2>Style for real life.</h2><p>Explore thoughtful pieces that fit effortlessly into your everyday wardrobe.</p><a href="/?page=about" class="btn light">Our story</a></div></section>
 <?php else: ?><div class="wrap section live-main"><?php showFlash();
 switch($page):
 case 'shop':
