@@ -1,0 +1,6 @@
+(() => {
+ const badge=document.querySelector('[data-notify-count]');
+ if(badge){let previous=Number(badge.textContent)||0;const check=async()=>{try{const r=await fetch('/notifications.php',{credentials:'same-origin',cache:'no-store'});if(!r.ok)return;const x=await r.json();badge.textContent=x.unread;badge.hidden=!x.unread;if(x.unread>previous){let box=document.querySelector('.live-alert');if(!box){box=document.createElement('a');box.className='live-alert';box.href=badge.closest('a')?.href||'/?page=notifications';box.setAttribute('role','status');document.body.append(box)}box.textContent='New notifications ('+x.unread+'). View updates.';setTimeout(()=>box.remove(),8000)}previous=x.unread;}catch(_){}};setInterval(()=>{if(!document.hidden)check()},30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)check()});}
+ document.querySelectorAll('[data-confirm]').forEach(b=>b.addEventListener('click',e=>{if(!confirm(b.dataset.confirm))e.preventDefault()}));
+ const toggle=document.querySelector('[data-menu]');if(toggle)toggle.addEventListener('click',()=>{const nav=document.querySelector('.live-nav');nav.classList.toggle('open');toggle.setAttribute('aria-expanded',nav.classList.contains('open'))});
+})();

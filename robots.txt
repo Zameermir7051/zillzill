@@ -1,0 +1,9 @@
+User-agent: *
+Disallow: /admin/
+Disallow: /setup.php
+Disallow: /notifications.php
+Disallow: /?page=checkout
+Disallow: /?page=account
+Disallow: /?page=order
+Disallow: /?page=notifications
+Disallow: /?page=reset

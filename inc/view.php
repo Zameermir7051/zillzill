@@ -1,0 +1,40 @@
+<?php
+function head(string $title,bool $admin=false): void {global $config;$u=me();$n=$u?unread((int)$u['id']):0;
+?><!doctype html><html lang="en-IN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title><?=e($title)?> | ZillZill Clothes</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/live.css?v=icons1"><script defer src="/live.js"></script></head><body class="<?=$admin?'admin-body':''?>"><a class="skip" href="#main">Skip to content</a>
+<?php if($admin): ?><header class="admin-header"><a class="logo" href="/admin/index.php">ZillZill<small>MANAGEMENT</small></a><div class="admin-head-links"><a href="/">View store</a><?php if($u&&$u['role']==='admin'):?><a href="/admin/index.php?page=notifications">Notifications <span class="live-badge" data-notify-count <?=$n?'':'hidden'?>><?=$n?></span></a><form method="post" action="/"><?=csrf()?><input type="hidden" name="action" value="logout"><button class="linkbutton">Sign out</button></form><?php endif;?></div></header>
+<?php else: ?>
+<div class="topbar">ZILLZILL CLOTHES · INDIA</div>
+<header class="header">
+ <div class="nav wrap storefront-nav">
+  <a class="logo" href="/">ZillZill<small>C L O T H E S</small></a>
+  <button type="button" class="icon menu nav-menu" data-menu aria-controls="storefront-links" aria-expanded="false" aria-label="Toggle menu">
+   <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+  </button>
+  <nav class="live-nav" id="storefront-links" aria-label="Shop navigation"><a href="/?page=shop">Shop all</a><?php foreach(all('SELECT id,name FROM categories WHERE active=1 ORDER BY name LIMIT 6') as $c):?><a href="/?page=shop&category=<?=$c['id']?>"><?=e($c['name'])?></a><?php endforeach;?><a href="/?page=about">Our story</a></nav>
+  <div class="tools live-tools">
+   <a class="nav-action" href="/?page=<?= $u?'account':'login' ?>" title="Account">
+    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="7.5" r="3.5"/><path d="M4.5 21v-2a7.5 7.5 0 0 1 15 0v2"/></svg>
+    <span class="nav-sr">Account</span>
+   </a>
+   <?php if($u):?>
+   <a class="nav-action" href="/?page=notifications" title="Notifications">
+    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M18 8a6 6 0 0 0-12 0c0 7-2.5 7.5-2.5 9h17c0-1.5-2.5-2-2.5-9M10 21h4"/></svg>
+    <span class="nav-sr">Notifications, unread:</span><span class="live-badge nav-count" data-notify-count <?=$n?'':'hidden'?>><?=$n?></span>
+   </a>
+   <?php endif;?>
+   <?php $bagCount=cartCount(); ?>
+   <a class="nav-action" href="/?page=cart" title="Shopping bag">
+    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 8h14l1.5 13h-17L5 8Z"/><path d="M9 10V6a3 3 0 0 1 6 0v4"/></svg>
+    <span class="nav-sr">Shopping bag, items: </span><span class="live-badge nav-count" <?=$bagCount?'':'hidden'?>><?=$bagCount?></span>
+   </a>
+  </div>
+ </div>
+</header><?php endif;?>
+<?php }
+function foot(bool $admin=false): void {if(!$admin):?><section class="newsletter"><div class="wrap"><div><h2>Stay in style.</h2><p>Join the ZillZill mailing list.</p></div><form class="subscribe" method="post" action="/"><?=csrf()?><input type="hidden" name="action" value="subscribe"><input name="email" type="email" required placeholder="Email address" aria-label="Email address"><button class="btn">Subscribe</button></form></div></section><footer class="footer"><div class="wrap"><div class="footer-grid"><div><a class="logo" href="/">ZillZill<small>C L O T H E S</small></a><p>Thoughtful everyday style.</p></div><div><h3>Explore</h3><a href="/?page=shop">Shop</a><a href="/?page=about">Our story</a></div><div><h3>Customer care</h3><a href="/?page=contact">Contact</a><a href="/?page=policy">Shipping &amp; returns</a><a href="/?page=privacy">Privacy</a></div><div><h3>Your account</h3><a href="/?page=account">Orders and profile</a><a href="/?page=wishlist">Wishlist</a></div></div><small>© <?=date('Y')?> ZillZill Clothes.</small></div></footer><?php endif;?></body></html><?php }
+function field(string $name,string $label,string $value='',string $type='text',bool $required=true,int $max=255): void {echo '<label>'.e($label).'<input name="'.e($name).'" type="'.e($type).'" value="'.e($value).'" maxlength="'.$max.'" '.($required?'required':'').'></label>';}
+function action(string $a): void {echo csrf().'<input type="hidden" name="action" value="'.e($a).'">';}
+function productCard(array $p): void { ?><article class="card"><a class="photo" href="/?page=product&id=<?=$p['id']?>"><img loading="lazy" src="<?=e($p['image'])?>" alt="<?=e($p['name'])?>"><?php if(!$p['stock']):?><span class="pill">Sold out</span><?php endif;?></a><div class="card-info"><a class="name" href="/?page=product&id=<?=$p['id']?>"><?=e($p['name'])?></a><div class="small"><?=e($p['color'])?></div><div class="price"><?=money($p['price_paise'])?> <?php if($p['compare_paise']>$p['price_paise']):?><del><?=money($p['compare_paise'])?></del><?php endif;?></div></div></article><?php }
+function notificationsList(array $u,bool $admin=false): void { $ns=all('SELECT n.*,o.order_number FROM notifications n LEFT JOIN orders o ON o.id=n.order_id WHERE n.user_id=? ORDER BY n.id DESC LIMIT 100',[$u['id']]);?>
+<div class="section-head"><h1>Notifications</h1><form method="post"><?php action($admin?'read_admin':'read_notifications')?><button class="btn light">Mark all as read</button></form></div>
+<?php if(!$ns):?><div class="empty">No notifications yet.</div><?php endif;foreach($ns as $n):?><article class="notice-item <?=$n['read_at']?'':'unread'?>"><div><strong><?=e($n['title'])?></strong><p><?=e($n['message'])?></p><small><?=e($n['created_at'])?> UTC</small></div><?php if($n['order_number']):?><a class="textlink" href="<?=$admin?'/admin/index.php?page=order&id='.(int)$n['order_id']:'/?page=order&number='.rawurlencode($n['order_number'])?>">View order</a><?php endif;?></article><?php endforeach; }

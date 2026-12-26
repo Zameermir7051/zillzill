@@ -1,0 +1,75 @@
+<?php
+function handleStoreAction(): void {
+ global $db,$config;guard();$action=val('action',40);$back='/?page=shop';
+ try{
+ switch($action){
+ case 'register':
+  $back='/?page=register';if(setting('store_open')!=='1')throw new RuntimeException('Registration will open when the store is ready.');if(($_POST['privacy_ack']??'')!=='1')throw new RuntimeException('Please review the privacy notice.');rate('register',6);$email=emailValue();$name=val('name',120);$pass=passValue();
+  q('INSERT INTO users(name,email,password_hash) VALUES (?,?,?)',[$name,$email,password_hash($pass,PASSWORD_DEFAULT)]);
+  loginUser(one('SELECT * FROM users WHERE id=?',[$db->lastInsertId()]));flash('Your account is ready.');redir('/?page=account');
+ case 'login':
+  $back='/?page=login';$u=authenticate();loginUser($u);flash('Welcome back.');redir('/?page=account');
+ case 'logout':
+  unset($_SESSION['uid'],$_SESSION['session_version'],$_SESSION['cart'],$_SESSION['checkout_token']);session_regenerate_id(true);$_SESSION['csrf']=bin2hex(random_bytes(32));redir('/');
+ case 'forgot':
+  $back='/?page=forgot';rate('reset',4);$email=emailValue();$u=one('SELECT id,email FROM users WHERE email=? AND active=1',[$email]);
+  if($u&&mailConfigured()){
+   $token=bin2hex(random_bytes(32));$db->beginTransaction();q('DELETE FROM password_resets WHERE user_id=? OR expires_at<NOW()',[$u['id']]);q('INSERT INTO password_resets(token_hash,user_id,expires_at) VALUES (?,?,DATE_ADD(NOW(),INTERVAL 30 MINUTE))',[hash('sha256',$token),$u['id']]);$db->commit();
+   $link=rtrim($config['site_url'],'/').'/?page=reset&token='.$token;
+   try{sendEmail($u['email'],'Reset your ZillZill password',"Use this link within 30 minutes: ".$link."\nIf you did not request this, ignore this email.");}catch(Throwable $err){error_log('Password reset email unavailable');}
+  }
+  flash('If that account exists and email is configured, a reset link will be sent. Otherwise contact the store.');redir($back);
+ case 'reset':
+  $token=val('token',64);$back='/?page=reset&token='.rawurlencode($token);$pass=passValue();$db->beginTransaction();
+  $r=one('SELECT * FROM password_resets WHERE token_hash=? AND expires_at>NOW() FOR UPDATE',[hash('sha256',$token)]);
+  if(!$r)throw new RuntimeException('Invalid or expired reset link.');
+  q('UPDATE users SET password_hash=?,session_version=session_version+1 WHERE id=? AND active=1',[password_hash($pass,PASSWORD_DEFAULT),$r['user_id']]);q('DELETE FROM password_resets WHERE user_id=?',[$r['user_id']]);$db->commit();flash('Password updated. Sign in again.');redir('/?page=login');
+ case 'add':
+  $id=intValue('id',1,2147483647);$back='/?page=product&id='.$id;$p=product($id);if(!$p)throw new RuntimeException('Product unavailable.');
+  $size=val('size',80);$qty=intValue('qty',1,20);if(!in_array($size,sizes($p),true))throw new RuntimeException('Choose a valid size.');
+  $items=cart();$key=$id.'|'.$size;$sum=$qty;foreach($items as $i)if((int)$i['id']===$id)$sum+=$i['qty'];if($sum>$p['stock']||$sum>20)throw new RuntimeException('Not enough available stock.');
+  $items[$key]=['id'=>$id,'size'=>$size,'qty'=>($items[$key]['qty']??0)+$qty];$_SESSION['cart']=$items;flash('Added to your bag.');redir('/?page=cart');
+ case 'cart_update':
+  $back='/?page=cart';$key=val('key',160);$items=cart();if(!isset($items[$key]))throw new RuntimeException('Item no longer in bag.');
+  $qty=intValue('qty',0,20);
+  if($qty===0){unset($items[$key]);}else{$p=product((int)$items[$key]['id']);if(!$p||!in_array($items[$key]['size'],sizes($p),true))throw new RuntimeException('Item unavailable; remove it.');$sum=$qty;foreach($items as $k=>$i)if($k!==$key&&$i['id']===$items[$key]['id'])$sum+=$i['qty'];if($sum>$p['stock']||$sum>20)throw new RuntimeException('Not enough stock.');$items[$key]['qty']=$qty;}
+  $_SESSION['cart']=$items;unset($_SESSION['checkout_token']);flash('Bag updated.');redir($back);
+ case 'wish':
+  $u=requireUser();$id=intValue('id',1,2147483647);$back='/?page=product&id='.$id;if(!product($id))throw new RuntimeException('Product unavailable.');
+  if(one('SELECT product_id FROM wishlist WHERE user_id=? AND product_id=?',[$u['id'],$id]))q('DELETE FROM wishlist WHERE user_id=? AND product_id=?',[$u['id'],$id]);else q('INSERT INTO wishlist(user_id,product_id) VALUES (?,?)',[$u['id'],$id]);flash('Wishlist updated.');redir($back);
+ case 'place_order':
+  $back='/?page=checkout';$u=requireUser();$token=val('token',64);
+  $existing=one('SELECT order_number FROM orders WHERE checkout_token=? AND user_id=?',[$token,$u['id']]);if($existing)redir('/?page=order&number='.rawurlencode($existing['order_number']));
+  if(empty($_SESSION['checkout_token'])||!hash_equals($_SESSION['checkout_token'],$token))throw new RuntimeException('Checkout expired. Reload and try again.');
+  if(($_POST['agree']??'')!=='1')throw new RuntimeException('Please accept the shipping and return policy.');$name=val('name',120);$phone=val('phone',32);if(!preg_match('/^[+0-9() -]{7,32}$/D',$phone))throw new RuntimeException('Enter a valid phone number.');
+  $addr=val('address',1000);$city=val('city',120);$region=val('region',120);$pin=val('pin',6);if(!preg_match('/^[1-9][0-9]{5}$/D',$pin))throw new RuntimeException('Enter a valid Indian PIN code.');
+  $items=cart();if(!$items)throw new RuntimeException('Bag is empty.');
+  $db->beginTransaction();$open=q("SELECT value FROM settings WHERE name='store_open' FOR UPDATE")->fetchColumn();if($open!=='1')throw new RuntimeException('The store is not accepting orders yet.');
+  $group=[];foreach($items as $i)$group[(int)$i['id']]=($group[(int)$i['id']]??0)+(int)$i['qty'];ksort($group);
+  $products=[];foreach($group as $id=>$qty){$p=product($id,true);if(!$p||$qty>$p['stock'])throw new RuntimeException('Stock changed. Please review your bag.');$products[$id]=$p;}
+  $subtotal=0;foreach($items as $i){$p=$products[$i['id']];if(!in_array($i['size'],sizes($p),true))throw new RuntimeException('A selected size is unavailable.');$subtotal+=(int)$p['price_paise']*(int)$i['qty'];}
+  $shipping=(int)setting('shipping_paise','0');$total=$subtotal+$shipping;if($total!==(int)($_SESSION['checkout_quote']??-1))throw new RuntimeException('Prices or shipping changed. Review the updated total.');if($total>4294967295)throw new RuntimeException('Order value too high.');
+  $number='ZZ-'.strtoupper(bin2hex(random_bytes(7)));$full=implode(', ',[$addr,$city,$region,$pin,'India']);
+  q('INSERT INTO orders(user_id,order_number,checkout_token,customer_name,email,phone,address,subtotal_paise,shipping_paise,total_paise) VALUES (?,?,?,?,?,?,?,?,?,?)',[$u['id'],$number,$token,$name,$u['email'],$phone,$full,$subtotal,$shipping,$total]);$oid=(int)$db->lastInsertId();
+  foreach($items as $i){$p=$products[$i['id']];q('INSERT INTO order_items(order_id,product_id,product_name,sku,size,quantity,price_paise) VALUES (?,?,?,?,?,?,?)',[$oid,$p['id'],$p['name'],$p['sku'],$i['size'],$i['qty'],$p['price_paise']]);}
+  foreach($group as $id=>$qty)q('UPDATE products SET stock=stock-?,row_version=row_version+1 WHERE id=?',[$qty,$id]);
+  $title='Order received: '.$number;$msg='Your cash-on-delivery order of '.money($total).' has been placed. Track it in your account.';
+  notif((int)$u['id'],$oid,$title,$msg);$emails=[queueEmail($u['email'],$title,$msg)];
+  foreach(all("SELECT id,email FROM users WHERE role='admin' AND active=1") as $a){$t='New order: '.$number;$m='A new order of '.money($total).' needs your attention in the admin panel.';notif((int)$a['id'],$oid,$t,$m);$emails[]=queueEmail($a['email'],$t,$m);}
+  $db->commit();$_SESSION['cart']=[];unset($_SESSION['checkout_token']);deliver($emails);flash('Order placed successfully.');redir('/?page=order&number='.rawurlencode($number));
+ case 'read_notifications':
+  $u=requireUser();q('UPDATE notifications SET read_at=NOW() WHERE user_id=? AND read_at IS NULL',[$u['id']]);redir('/?page=notifications');
+ case 'profile':
+  $back='/?page=account';$u=requireUser();$name=val('name',120);$current=(string)($_POST['current']??'');$new=(string)($_POST['password']??'');
+  if($new!==''){if(!password_verify($current,$u['password_hash']))throw new RuntimeException('Current password is incorrect.');$p=passValue();q('UPDATE users SET name=?,password_hash=?,session_version=session_version+1 WHERE id=?',[$name,password_hash($p,PASSWORD_DEFAULT),$u['id']]);$_SESSION['session_version']=(int)$u['session_version']+1;}else q('UPDATE users SET name=? WHERE id=?',[$name,$u['id']]);flash('Profile updated.');redir($back);
+ case 'contact':
+  $back='/?page=contact';rate('contact',5);$name=val('name',120);$email=emailValue();$message=val('message',3000);
+  $db->beginTransaction();q('INSERT INTO contacts(name,email,message) VALUES (?,?,?)',[$name,$email,$message]);foreach(all("SELECT id FROM users WHERE role='admin' AND active=1") as $a)notif((int)$a['id'],null,'New customer message','Open Messages in the admin panel.');$db->commit();flash('Your message has been received.');redir($back);
+ case 'subscribe':
+  $back='/';rate('subscribe',8);$email=emailValue();q('INSERT IGNORE INTO subscribers(email) VALUES (?)',[$email]);flash('Your subscription was saved.');redir('/');
+ case 'unsubscribe':
+  $back='/?page=account';$u=requireUser();q('DELETE FROM subscribers WHERE email=?',[$u['email']]);flash('Unsubscribed.');redir($back);
+ default: throw new RuntimeException('Unknown request.');
+ }
+ }catch(Throwable $err){if($db->inTransaction())$db->rollBack();flash(safeError($err),'error');redir($back);}
+}

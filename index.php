@@ -1,0 +1,194 @@
+<?php
+require __DIR__.'/inc/bootstrap.php';
+require __DIR__.'/inc/store-actions.php';
+require __DIR__.'/inc/view.php';
+// Only used after bootstrap.php. Every saved address is scoped to the signed-in user.
+function addressBookRows(int $uid): ?array {
+ try {
+  return all('SELECT * FROM customer_addresses WHERE user_id=? ORDER BY is_default DESC,id ASC',[$uid]);
+ } catch(PDOException $ex) {
+  // Keep checkout operational if the optional migration has not been imported yet.
+  error_log('ZillZill address book unavailable: '.(string)$ex->getCode());
+  return null;
+ }
+}
+function addressBookOne(int $uid,int $id): ?array {
+ return one('SELECT * FROM customer_addresses WHERE user_id=? AND id=?',[$uid,$id]);
+}
+function addressBookInput(): array {
+ $label=val('label',40);$recipient=val('recipient',120);$phone=val('phone',32);
+ $address=val('address',1000);$city=val('city',120);$region=val('region',120);$pin=val('pin',6);
+ $digits=preg_replace('/\D/','',$phone);
+ if(!preg_match('/^[+0-9() -]{7,32}$/D',$phone)||strlen($digits)<7||strlen($digits)>15)
+  throw new RuntimeException('Enter a valid delivery phone number.');
+ if(!preg_match('/^[1-9][0-9]{5}$/D',$pin))throw new RuntimeException('Enter a valid six-digit Indian PIN code.');
+ return [$label,$recipient,$phone,$address,$city,$region,$pin];
+}
+function addressBookAction(string $actionName): void {
+ global $db;
+ $u=requireUser();$uid=(int)$u['id'];
+ $id=intValue('address_id',0,2147483647);
+ if($actionName!=='address_save'&&$id===0)throw new RuntimeException('Address not found.');
+ $input=$actionName==='address_save'?addressBookInput():[];
+ $db->beginTransaction();
+ // Serialise changes to one customer's address book, including default selection.
+ if(!one('SELECT id FROM users WHERE id=? AND active=1 FOR UPDATE',[$uid]))throw new RuntimeException('Account unavailable.');
+ $existing=$id?addressBookOne($uid,$id):null;
+ if($id&&!$existing)throw new RuntimeException('Address not found.');
+ if($actionName==='address_save'){
+  $count=(int)scalar('SELECT COUNT(*) FROM customer_addresses WHERE user_id=?',[$uid]);
+  if(!$id&&$count>=20)throw new RuntimeException('You can save up to 20 addresses. Remove an unused address first.');
+  $default=$count===0||!empty($existing['is_default'])||($_POST['make_default']??'')==='1';
+  if($default)q('UPDATE customer_addresses SET is_default=0 WHERE user_id=?',[$uid]);
+  if($id){
+   q('UPDATE customer_addresses SET label=?,recipient=?,phone=?,address=?,city=?,region=?,pin=?,is_default=? WHERE id=? AND user_id=?',array_merge($input,[$default?1:0,$id,$uid]));
+  }else{
+   q('INSERT INTO customer_addresses(label,recipient,phone,address,city,region,pin,is_default,user_id) VALUES (?,?,?,?,?,?,?,?,?)',array_merge($input,[$default?1:0,$uid]));
+  }
+  $message=$id?'Address updated.':'Address saved.';
+ }elseif($actionName==='address_default'){
+  q('UPDATE customer_addresses SET is_default=0 WHERE user_id=?',[$uid]);
+  q('UPDATE customer_addresses SET is_default=1 WHERE user_id=? AND id=?',[$uid,$id]);
+  $message='Default address updated.';
+ }elseif($actionName==='address_delete'){
+  q('DELETE FROM customer_addresses WHERE user_id=? AND id=?',[$uid,$id]);
+  if((int)$existing['is_default']===1){
+   $next=one('SELECT id FROM customer_addresses WHERE user_id=? ORDER BY id ASC LIMIT 1',[$uid]);
+   if($next)q('UPDATE customer_addresses SET is_default=1 WHERE user_id=? AND id=?',[$uid,$next['id']]);
+  }
+  $message='Address removed.';
+ }else throw new RuntimeException('Unknown address action.');
+ $db->commit();flash($message);redir('/?page=addresses');
+}
+function addressBookFields(array $a): void {
+ ?>
+ <label>Address label<input name="label" maxlength="40" required value="<?=e($a['label']??'Home')?>" placeholder="Home, Work or Other"></label>
+ <label>Recipient name<input name="recipient" required maxlength="120" autocomplete="shipping name" value="<?=e($a['recipient']??'')?>"></label>
+ <label>Phone number<input type="tel" name="phone" required maxlength="32" autocomplete="shipping tel" value="<?=e($a['phone']??'')?>"></label>
+ <label>Street address, house number and locality<textarea name="address" required maxlength="1000" autocomplete="shipping street-address"><?=e($a['address']??'')?></textarea></label>
+ <label>City<input name="city" required maxlength="120" autocomplete="shipping address-level2" value="<?=e($a['city']??'')?>"></label>
+ <label>State / union territory<input name="region" required maxlength="120" autocomplete="shipping address-level1" value="<?=e($a['region']??'')?>"></label>
+ <label>PIN code<input name="pin" required maxlength="6" inputmode="numeric" pattern="[1-9][0-9]{5}" autocomplete="shipping postal-code" value="<?=e($a['pin']??'')?>"></label>
+ <?php
+}
+function addressBookPage(array $u): void {
+ $uid=(int)$u['id'];$rows=addressBookRows($uid);
+ ?>
+ <div class="section-head"><h1>Saved addresses</h1><a class="textlink" href="/?page=account">Back to account</a></div>
+ <?php if($rows===null):?><div class="notice error">Saved addresses are not available yet. Please contact the store.</div><?php return;endif;
+ $editId=max(0,(int)($_GET['edit']??0));$editing=null;
+ if($editId)foreach($rows as $row)if((int)$row['id']===$editId){$editing=$row;break;}
+ if($editId&&!$editing):?><div class="notice error">Address not found.</div><?php endif;?>
+ <div class="account-links"><a class="btn light" href="/?page=addresses#address-form">Add address</a><a class="btn light" href="/?page=checkout">Go to checkout</a></div>
+ <div class="two-col">
+  <div>
+   <h2>Your address book</h2>
+   <?php if(!$rows):?><div class="empty">You have no saved addresses yet. Add one for faster checkout.</div><?php endif;?>
+   <?php foreach($rows as $a):?>
+   <article class="summary">
+    <div class="section-head"><strong><?=e($a['label'])?></strong><?php if($a['is_default']):?><span class="eyebrow">Default</span><?php endif;?></div>
+    <p><strong><?=e($a['recipient'])?></strong><br><?=nl2br(e($a['address']))?><br><?=e($a['city'])?>, <?=e($a['region'])?> <?=e($a['pin'])?><br>India<br><?=e($a['phone'])?></p>
+    <div class="account-links">
+     <a class="textlink" href="/?page=addresses&amp;edit=<?=(int)$a['id']?>#address-form">Edit</a>
+     <?php if(!$a['is_default']):?><form method="post"><?php action('address_default')?><input type="hidden" name="address_id" value="<?=(int)$a['id']?>"><button class="linkbutton">Set default</button></form><?php endif;?>
+     <form method="post"><?php action('address_delete')?><input type="hidden" name="address_id" value="<?=(int)$a['id']?>"><button class="linkbutton danger" data-confirm="Remove this saved address?">Remove</button></form>
+    </div>
+   </article>
+   <?php endforeach;?>
+  </div>
+  <div id="address-form">
+   <h2><?=$editing?'Edit address':'Add an address'?></h2>
+   <form class="formbox" method="post" action="/?page=addresses">
+    <?php action('address_save')?><input type="hidden" name="address_id" value="<?=(int)($editing['id']??0)?>">
+    <?php addressBookFields($editing??['recipient'=>$u['name']]);?>
+    <?php if(!$editing||!$editing['is_default']):?><label class="check"><input type="checkbox" name="make_default" value="1" <?=!$rows?'checked':''?>> Use as default address</label><?php else:?><p>This is your default delivery address.</p><?php endif;?>
+    <button class="btn">Save address</button>
+    <?php if($editing):?><a class="textlink" href="/?page=addresses#address-form">Cancel editing</a><?php endif;?>
+   </form>
+  </div>
+ </div>
+ <?php
+}
+function checkoutAddressChoice(array $u): array {
+ $rows=addressBookRows((int)$u['id'])??[];
+ $selected=isset($_GET['address_id'])?max(0,(int)$_GET['address_id']):(int)($rows[0]['id']??0);
+ $details=null;
+ foreach($rows as $a)if((int)$a['id']===$selected){$details=$a;break;}
+ return [$rows,$details];
+}
+function checkoutAddressSelector(array $rows,?array $selected): void {
+ ?>
+ <?php if($rows):?>
+ <form class="filterbar" method="get" action="/">
+  <input type="hidden" name="page" value="checkout">
+  <label>Saved delivery address<select name="address_id">
+   <option value="0" <?=$selected?'':'selected'?>>Enter a different address</option>
+   <?php foreach($rows as $a):?><option value="<?=(int)$a['id']?>" <?=($selected&&(int)$selected['id']===(int)$a['id'])?'selected':''?>><?=e($a['label'].' · '.$a['recipient'].' · '.$a['city'].($a['is_default']?' (Default)':''))?></option><?php endforeach;?>
+  </select></label><button class="btn light">Use address</button>
+ </form>
+ <?php endif;?>
+ <p><a class="textlink" href="/?page=addresses">Manage saved addresses</a></p>
+ <?php
+}
+
+
+if($_SERVER['REQUEST_METHOD']==='POST'){
+ $addressAction=$_POST['action']??'';
+ if(is_string($addressAction)&&in_array($addressAction,['address_save','address_default','address_delete'],true)){
+  guard();
+  try{addressBookAction($addressAction);}
+  catch(Throwable $err){
+   if($db->inTransaction())$db->rollBack();
+   flash(safeError($err),'error');redir('/?page=addresses');
+  }
+ }else handleStoreAction();
+}
+
+$page=(string)($_GET['page']??'home');$u=me();$private=['account','addresses','wishlist','notifications','order','checkout'];if(in_array($page,$private,true)&&!$u)redir('/?page=login');
+$names=['home'=>'Style, made effortless','shop'=>'Shop','product'=>'Product','cart'=>'Shopping bag','checkout'=>'Checkout','login'=>'Sign in','register'=>'Create account','forgot'=>'Reset password','reset'=>'Set new password','account'=>'My account','addresses'=>'Saved addresses','wishlist'=>'Wishlist','notifications'=>'Notifications','order'=>'Order details','about'=>'Our story','contact'=>'Contact us','policy'=>'Shipping & returns','privacy'=>'Privacy'];
+if(!isset($names[$page])){http_response_code(404);$page='notfound';}
+$p=null;if($page==='product'){$p=product(max(0,(int)($_GET['id']??0)));if(!$p)http_response_code(404);}
+head($p?$p['name']:($names[$page]??'Not found'));
+?>
+<main id="main">
+<?php if($page==='home'):?>
+<?php if(isset($_SESSION['flash'])):?><div class="wrap"><?php showFlash();?></div><?php endif;?>
+<section class="hero"><div class="hero-text"><div class="eyebrow">The everyday collection</div><h1>Style, made<br>effortless.</h1><p>Elevated essentials for wherever life takes you. Discover timeless silhouettes and everyday pieces.</p><a class="btn" href="/?page=shop">Shop the collection</a></div><img src="/assets/hero.webp" alt="Two models in contemporary fashion"></section>
+<section class="section wrap"><div class="section-head"><h2>Shop the collection</h2><a class="textlink" href="/?page=shop">View all</a></div><?php $ps=all('SELECT p.* FROM products p JOIN categories c ON c.id=p.category_id WHERE p.active=1 AND c.active=1 ORDER BY p.created_at DESC,p.id DESC LIMIT 8');if(!$ps):?><div class="empty">Our collection is being prepared. Check back soon.</div><?php else:?><div class="products"><?php foreach($ps as $x)productCard($x);?></div><?php endif;?></section>
+<section class="split"><img src="/assets/story.webp" alt="Contemporary clothing collection"><div class="split-copy"><h2>Style for real life.</h2><p>Explore thoughtful pieces that fit effortlessly into your everyday wardrobe.</p><a href="/?page=about" class="btn light">Our story</a></div></section>
+<?php else: ?><div class="wrap section live-main"><?php showFlash();
+switch($page):
+case 'shop':
+ $category=max(0,(int)($_GET['category']??0));$search=substr(trim((string)($_GET['q']??'')),0,100);$args=[];$sql='SELECT p.* FROM products p JOIN categories c ON c.id=p.category_id WHERE p.active=1 AND c.active=1';
+ if($category){$sql.=' AND p.category_id=?';$args[]=$category;}if($search!==''){$sql.=' AND (p.name LIKE ? OR p.description LIKE ? OR p.sku LIKE ?)';$args=array_merge($args,array_fill(0,3,'%'.$search.'%'));}
+ $pg=max(1,min(1000,(int)($_GET['pg']??1)));$offset=($pg-1)*24;
+ $sort=(string)($_GET['sort']??'new');$order=['new'=>'p.id DESC','low'=>'p.price_paise ASC,p.id','high'=>'p.price_paise DESC,p.id','name'=>'p.name ASC,p.id'][$sort]??'p.id DESC';$ps=all($sql.' ORDER BY '.$order.' LIMIT 25 OFFSET '.$offset,$args);$more=count($ps)>24;$ps=array_slice($ps,0,24);?>
+ <h1>Shop the collection</h1><form class="filterbar" method="get"><input type="hidden" name="page" value="shop"><label>Search<input type="search" name="q" value="<?=e($search)?>" placeholder="Name or keyword"></label><label>Category<select name="category"><option value="0">All categories</option><?php foreach(all('SELECT * FROM categories WHERE active=1 ORDER BY name') as $c):?><option value="<?=$c['id']?>" <?=$category==(int)$c['id']?'selected':''?>><?=e($c['name'])?></option><?php endforeach;?></select></label><label>Sort<select name="sort"><?php foreach(['new'=>'Newest','low'=>'Price: low to high','high'=>'Price: high to low','name'=>'Name'] as $key=>$label):?><option value="<?=$key?>" <?=$key===$sort?'selected':''?>><?=$label?></option><?php endforeach;?></select></label><button class="btn">Apply filters</button></form>
+ <?php if(!$ps):?><div class="empty">No products found.</div><?php else:?><div class="products"><?php foreach($ps as $x)productCard($x);?></div><?php endif;?><div class="pager"><?php $base='/?'.http_build_query(['page'=>'shop','category'=>$category,'q'=>$search,'sort'=>$sort]);if($pg>1):?><a class="btn light" href="<?=e($base.'&pg='.($pg-1))?>">Previous</a><?php endif;if($more):?><a class="btn light" href="<?=e($base.'&pg='.($pg+1))?>">Next</a><?php endif;?></div><?php break;
+case 'product':
+ if(!$p):?><h1>Product unavailable</h1><a class="btn" href="/?page=shop">Back to shop</a><?php break;endif;?>
+ <div class="product-live"><div><img class="detail-img" src="<?=e($p['image'])?>" alt="<?=e($p['name'])?>"></div><div><div class="eyebrow"><?=e($p['sku'])?></div><h1><?=e($p['name'])?></h1><p class="price"><?=money($p['price_paise'])?> <?php if($p['compare_paise']>$p['price_paise']):?><del><?=money($p['compare_paise'])?></del><?php endif;?></p><p><?=nl2br(e($p['description']))?></p><p>Colour: <?=e($p['color'])?></p><p><?= $p['stock']?'In stock':'Sold out' ?></p><form method="post" class="formbox"><?php action('add')?><input type="hidden" name="id" value="<?=$p['id']?>"><label>Size<select name="size" required><?php foreach(sizes($p) as $sz):?><option><?=e($sz)?></option><?php endforeach;?></select></label><label>Quantity<input type="number" name="qty" value="1" min="1" max="<?=max(1,min(20,(int)$p['stock']))?>" required></label><button class="btn" <?=$p['stock']?'':'disabled'?>>Add to bag</button></form><form method="post" class="inline-form"><?php action('wish')?><input type="hidden" name="id" value="<?=$p['id']?>"><button class="btn light"><?=($u&&one('SELECT product_id FROM wishlist WHERE user_id=? AND product_id=?',[$u['id'],$p['id']]))?'Remove from wishlist':'Save to wishlist'?></button></form></div></div><?php break;
+case 'cart':
+ $rows=cartRows();$total=totalRows($rows);$valid=$rows&&!in_array(false,array_column($rows,'valid'),true);?>
+ <h1>Your shopping bag</h1><?php if(!$rows):?><div class="empty">Your bag is empty. <a class="textlink" href="/?page=shop">Continue shopping</a></div><?php else:?><div class="two-col"><div><?php foreach($rows as $r):$x=$r['product'];?><article class="bag-row"><?php if($x):?><img src="<?=e($x['image'])?>" alt=""><?php endif;?><div><strong><?=e($x['name']??'Unavailable product')?></strong><p><?=e($r['size'])?> · <?=$x?money($x['price_paise']):''?></p><?php if(!$r['valid']):?><p class="error">Item cannot be ordered at its current quantity.</p><?php endif;?><form class="inline-form" method="post"><?php action('cart_update')?><input type="hidden" name="key" value="<?=e($r['key'])?>"><label>Qty<input type="number" name="qty" min="0" max="20" value="<?=$r['qty']?>" required></label><button class="btn light">Update</button></form><form method="post"><?php action('cart_update')?><input type="hidden" name="key" value="<?=e($r['key'])?>"><input type="hidden" name="qty" value="0"><button class="linkbutton">Remove</button></form></div></article><?php endforeach;?></div><aside class="summary"><h2>Order summary</h2><p>Subtotal: <strong><?=money($total)?></strong></p><p>Shipping: <?=money(setting('shipping_paise','0'))?></p><p>Total: <strong><?=money($total+(int)setting('shipping_paise','0'))?></strong></p><?php if($valid&&setting('store_open')==='1'):?><a class="btn" href="/?page=checkout">Checkout</a><?php else:?><p>Checkout unavailable. Review your bag or check back later.</p><?php endif;?></aside></div><?php endif;break;
+case 'checkout':
+ $rows=cartRows();if(!$rows||in_array(false,array_column($rows,'valid'),true)||setting('store_open')!=='1'):?><h1>Checkout unavailable</h1><a class="btn" href="/?page=cart">Review your bag</a><?php break;endif;
+ $_SESSION['checkout_token']=bin2hex(random_bytes(32));$subtotal=totalRows($rows);$shipping=(int)setting('shipping_paise','0');$_SESSION['checkout_quote']=$subtotal+$shipping;[$savedAddresses,$delivery]=checkoutAddressChoice($u);?>
+ <h1>Checkout</h1><div class="two-col"><div><?php checkoutAddressSelector($savedAddresses,$delivery);?><form class="formbox" method="post"><?php action('place_order')?><input type="hidden" name="token" value="<?=e($_SESSION['checkout_token'])?>"><h2>Delivery details</h2><?php field('name','Full name',$delivery['recipient']??$u['name'],'text',true,120);field('phone','Phone number',$delivery['phone']??'','tel',true,32);?><label>Delivery address<textarea name="address" required maxlength="1000"><?=e($delivery['address']??'')?></textarea></label><?php field('city','City',$delivery['city']??'','text',true,120);field('region','State / union territory',$delivery['region']??'','text',true,120);field('pin','PIN code',$delivery['pin']??'','text',true,6);?><h3>Payment: Cash on delivery</h3><p>No online payment is requested. Pay on delivery.</p><label class="check"><input type="checkbox" name="agree" value="1" required>I have reviewed the <a href="/?page=policy" target="_blank" rel="noopener">shipping and returns policy</a>.</label><button class="btn">Place order · <?=money($subtotal+$shipping)?></button></form></div><aside class="summary"><h2>Order summary</h2><?php foreach($rows as $r):?><p><?=e($r['product']['name'])?> × <?=$r['qty']?> · <?=money($r['product']['price_paise']*$r['qty'])?></p><?php endforeach;?><hr><p>Subtotal: <?=money($subtotal)?></p><p>Shipping: <?=money($shipping)?></p><h3>Total: <?=money($subtotal+$shipping)?></h3></aside></div><?php break;
+case 'login':case 'register':case 'forgot':case 'reset':
+ ?><div class="auth"><h1><?=e($names[$page])?></h1><form class="formbox" method="post"><?php action($page);if($page==='register')field('name','Full name','','text',true,120);if($page!=='reset'): field('email','Email address','','email',true,254);else:?><input type="hidden" name="token" value="<?=e($_GET['token']??'')?>"><?php endif;if($page!=='forgot')field('password',$page==='login'?'Password':'Password (12–72 characters)','','password',true,72);if($page==='register'):?><label class="check"><input type="checkbox" name="privacy_ack" value="1" required>I have read the <a href="/?page=privacy" target="_blank" rel="noopener">privacy notice</a>.</label><?php endif;?><button class="btn"><?=e($names[$page])?></button></form><?php if($page==='login'):?><p><a class="textlink" href="/?page=register">Create account</a> · <a class="textlink" href="/?page=forgot">Forgot password?</a></p><?php else:?><a class="textlink" href="/?page=login">Back to sign in</a><?php endif;?></div><?php break;
+case 'account':
+ ?><h1>Welcome, <?=e($u['name'])?></h1><div class="account-links"><a class="btn light" href="/?page=wishlist">Wishlist</a><a class="btn light" href="/?page=addresses">Addresses</a><a class="btn light" href="/?page=notifications">Notifications</a><?php if($u['role']==='admin'):?><a class="btn" href="/admin/index.php">Admin control panel</a><?php endif;?><form method="post"><?php action('logout')?><button class="btn light">Sign out</button></form></div><div class="two-col"><div><h2>Your orders</h2><?php $os=all('SELECT * FROM orders WHERE user_id=? ORDER BY id DESC LIMIT 100',[$u['id']]);if(!$os):?><div class="empty">You haven't placed an order yet.</div><?php endif;foreach($os as $o):?><article class="notice-item"><div><strong><?=e($o['order_number'])?></strong><p><?=money($o['total_paise'])?> · <?=e(stateLabel($o['status']))?></p><small><?=e($o['created_at'])?> UTC</small></div><a class="textlink" href="/?page=order&number=<?=e($o['order_number'])?>">Details</a></article><?php endforeach;?></div><div><h2>Profile settings</h2><form class="formbox" method="post"><?php action('profile');field('name','Name',$u['name'],'text',true,120);?><p>Email: <?=e($u['email'])?></p><?php field('current','Current password (if changing)','','password',false,72);field('password','New password (optional)','','password',false,72);?><button class="btn">Save profile</button></form><?php if(one('SELECT email FROM subscribers WHERE email=?',[$u['email']])):?><form method="post"><?php action('unsubscribe')?><button class="linkbutton">Unsubscribe from mailing list</button></form><?php endif;?></div></div><?php break;
+case 'addresses': addressBookPage($u);break;
+case 'wishlist':
+ ?><h1>Your wishlist</h1><?php $ps=all('SELECT p.* FROM wishlist w JOIN products p ON p.id=w.product_id JOIN categories c ON p.category_id=c.id WHERE w.user_id=? AND p.active=1 AND c.active=1',[$u['id']]);if(!$ps):?><div class="empty">Nothing saved yet.</div><?php else:?><div class="products"><?php foreach($ps as $x)productCard($x);?></div><?php endif;break;
+case 'notifications': notificationsList($u);break;
+case 'order':
+ $o=one('SELECT * FROM orders WHERE order_number=? AND user_id=?',[(string)($_GET['number']??''),$u['id']]);if(!$o):?><h1>Order not found</h1><?php break;endif;?>
+ <h1>Order <?=e($o['order_number'])?></h1><div class="two-col"><div><div class="notice-item"><div><strong>Status: <?=e(stateLabel($o['status']))?></strong><p>Cash on delivery · <?=e(stateLabel($o['payment_status']))?></p><?php if($o['tracking']):?><p>Tracking: <?=e($o['tracking'])?></p><?php endif;?></div></div><?php foreach(all('SELECT * FROM order_items WHERE order_id=?',[$o['id']]) as $i):?><article class="notice-item"><div><strong><?=e($i['product_name'])?></strong><p><?=e($i['size'])?> · <?=e($i['sku'])?> · Qty <?=$i['quantity']?></p></div><strong><?=money($i['quantity']*$i['price_paise'])?></strong></article><?php endforeach;?></div><aside class="summary"><h2>Order details</h2><p><?=e($o['customer_name'])?></p><p><?=e($o['address'])?></p><p><?=e($o['phone'])?></p><p>Subtotal: <?=money($o['subtotal_paise'])?></p><p>Shipping: <?=money($o['shipping_paise'])?></p><h3>Total: <?=money($o['total_paise'])?></h3></aside></div><?php break;
+case 'about':?><h1>Our story</h1><section class="split"><img src="/assets/story.webp" alt="ZillZill collection"><div class="split-copy"><h2>Made for the way you live.</h2><p>ZillZill Clothes brings together everyday styles and accessories. Explore our collection and contact us for more information.</p></div></section><?php break;
+case 'contact':?><h1>Contact us</h1><div class="two-col"><form class="formbox" method="post"><?php action('contact');field('name','Your name','','text',true,120);field('email','Email','','email',true,254);?><label>Message<textarea name="message" maxlength="3000" required></textarea></label><button class="btn">Send message</button></form><div><h2>Customer support</h2><?php if(setting('contact_email')):?><p>Email: <?=e(setting('contact_email'))?></p><?php endif;?><p>Use the form to reach the store team. Your message is saved for the administrator.</p></div></div><?php break;
+case 'policy':?><h1>Shipping and returns</h1><div class="copy"><p><?=nl2br(e(setting('policy')))?></p><p>Shipping fee: <?=money(setting('shipping_paise','0'))?>. Payment by cash on delivery.</p></div><?php break;
+case 'privacy':?><h1>Privacy</h1><div class="copy"><p><?=nl2br(e(setting('privacy')))?></p><a class="textlink" href="/?page=contact">Contact the store</a></div><?php break;
+default:?><h1>Page not found</h1><a class="btn" href="/">Back home</a><?php endswitch;?></div><?php endif;?>
+</main><?php foot();?>
