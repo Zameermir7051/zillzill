@@ -50,3 +50,14 @@
 .ticket-msg.is-customer{border-left:4px solid var(--ink)}
 .ticket-msg-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:8px}
 .ticket-msg p{margin:0;line-height:1.6}
+
+/* Password visibility toggle */
+.pw-wrap{position:relative;display:block}
+.pw-wrap input{padding-right:46px}
+.pw-toggle{position:absolute;top:50%;right:4px;transform:translateY(-50%);display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;padding:0;border:0;background:transparent;color:var(--muted);cursor:pointer}
+.pw-toggle:hover,.pw-toggle:focus-visible{color:var(--ink)}
+.pw-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.pw-toggle svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
+.pw-toggle .pw-eye-off{display:none}
+.pw-toggle.is-visible .pw-eye{display:none}
+.pw-toggle.is-visible .pw-eye-off{display:block}

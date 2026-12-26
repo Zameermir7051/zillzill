@@ -90,7 +90,7 @@ function adminAction(array $admin): void {
  case 'admin_logout':
   logoutAdmin();flash('Signed out of admin panel.');redir('/admin/index.php');
  case 'admin_password':
-  $back='/admin/index.php?page=settings';rate('admin_pw_otp',6);$current=(string)($_POST['current']??'');if(!password_verify($current,$admin['password_hash']))throw new RuntimeException('Current password does not match.');$pass=passValue();
+  $back='/admin/index.php?page=settings';rate('admin_pw_otp',6);$current=(string)($_POST['current']??'');if(!password_verify($current,$admin['password_hash']))throw new RuntimeException('Current password does not match.');$pass=passValue();confirmPassValue($pass);
   otpIssue('admin_change_password',$admin['email'],(int)$admin['id'],['password_hash'=>password_hash($pass,PASSWORD_DEFAULT)],'Confirm ZillZill administrator password change','Enter this code to confirm changing your ZillZill Clothes administrator password.');
   $_SESSION['pending_admin_pw_change']=true;
   flash('We sent a 6-digit verification code to '.$admin['email'].' to confirm your password change.');redir($back);

@@ -38,6 +38,7 @@ function val(string $key,int $limit=255,bool $required=true): string {
 }
 function emailValue(string $key='email'): string {$v=strtolower(val($key,254));if(!filter_var($v,FILTER_VALIDATE_EMAIL)) throw new RuntimeException('Enter a valid email address.');return $v;}
 function passValue(string $key='password'): string {$p=(string)($_POST[$key]??'');if(strlen($p)<12||strlen($p)>72) throw new RuntimeException('Use a password of 12–72 characters.');return $p;}
+function confirmPassValue(string $pass,string $key='password_confirm'): void {if(!hash_equals($pass,(string)($_POST[$key]??'')))throw new RuntimeException('Passwords do not match.');}
 function intValue(string $key,int $min,int $max): int {$v=filter_var($_POST[$key]??null,FILTER_VALIDATE_INT);if($v===false||$v<$min||$v>$max) throw new RuntimeException('Invalid '.$key.'.');return $v;}
 function paise(string $key): int {$v=val($key,14);if(!preg_match('/^\d{1,7}(?:\.\d{1,2})?$/D',$v))throw new RuntimeException('Enter a valid rupee amount.');return (int)round((float)$v*100);}
 function flash(string $msg,string $type='ok'): void {$_SESSION['flash']=[$msg,$type];}
