@@ -223,12 +223,32 @@ case 'category':
   <p class="cat-subtitle"><?=$totalCount?> <?=$totalCount===1?'item':'items'?> available</p>
  </div>
  <?php if($siblingSubs):?>
- <div class="subcat-tabs" role="navigation" aria-label="<?=e($rootCat['name'])?> subcategories">
-  <a class="subcat-tab <?=!$parentCat?'is-active':''?>" href="<?=e(categoryUrl($rootCat))?>">All <?=e($rootCat['name'])?></a>
-  <?php foreach($siblingSubs as $sc):?>
-  <a class="subcat-tab <?=(int)$sc['id']===(int)$activeCat['id']?'is-active':''?>" href="<?=e(categoryUrl($sc))?>"><?=e($sc['name'])?></a>
-  <?php endforeach;?>
- </div>
+  <?php if(!$parentCat):?>
+  <section class="subcat-showcase" aria-label="<?=e($rootCat['name'])?> subcategories">
+   <div class="cat-showcase-grid">
+    <?php foreach($siblingSubs as $sc):
+     $scCover=$sc['image']!==''?$sc['image']:'/assets/p8.webp';
+    ?>
+    <article class="cat-tile">
+     <a class="cat-tile-media" href="<?=e(categoryUrl($sc))?>">
+      <img src="<?=e($scCover)?>" alt="<?=e($sc['name'])?>">
+      <div class="cat-tile-overlay">
+       <span class="cat-tile-title"><?=e($sc['name'])?></span>
+       <span class="cat-tile-arrow">Shop &rarr;</span>
+      </div>
+     </a>
+    </article>
+    <?php endforeach;?>
+   </div>
+  </section>
+  <?php else:?>
+  <div class="subcat-tabs" role="navigation" aria-label="<?=e($rootCat['name'])?> subcategories">
+   <a class="subcat-tab" href="<?=e(categoryUrl($rootCat))?>">All <?=e($rootCat['name'])?></a>
+   <?php foreach($siblingSubs as $sc):?>
+   <a class="subcat-tab <?=(int)$sc['id']===(int)$activeCat['id']?'is-active':''?>" href="<?=e(categoryUrl($sc))?>"><?=e($sc['name'])?></a>
+   <?php endforeach;?>
+  </div>
+  <?php endif;?>
  <?php endif;?>
  <form class="filterbar" method="get" action="/">
   <input type="hidden" name="page" value="category">

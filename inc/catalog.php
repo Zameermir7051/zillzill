@@ -62,6 +62,10 @@ function ensureCatalogSchema(): void {
    seedCatalogCategoriesAndDemo();
    setSetting('catalog_categories_v1','1');
   }
+  if(setting('catalog_men_subcats_v2')!=='1'){
+   seedMenSubcategoriesAndDemo();
+   setSetting('catalog_men_subcats_v2','1');
+  }
  } catch(Throwable $e) {
   error_log('ZillZill catalog schema check failed: '.$e->getMessage());
  }
@@ -148,6 +152,46 @@ function seedCatalogCategoriesAndDemo(): void {
  // Jewellery demo items
  catalogSeedProduct($jewelleryId,'ZZ-JWL-101','Aurelia Coin Pendant Necklace','18k gold-plated sterling silver medallion pendant suspended on a delicate adjustable cable chain.','18k Gold','/assets/jewellery-pendant.svg','One size',149900,189900,20);
  catalogSeedProduct($jewelleryId,'ZZ-JWL-102','Sculpted Twist Hoops & Cuff Set','Architectural brushed-gold twisted hoop earrings paired with a matching lightweight open cuff bracelet.','Brushed Gold','/assets/jewellery-hoops-cuff.svg','One size',179900,229900,18);
+}
+
+function seedMenSubcategoriesAndDemo(): void {
+ $menId=catalogUpsertCategory('Men','men',null,'/assets/p8.webp',1);
+
+ $tshirtsId=catalogUpsertCategory('T-shirts','men-t-shirts',$menId,'/assets/p2.webp',1);
+ $shirtsId=catalogUpsertCategory('Shirts','men-shirts',$menId,'/assets/p3.webp',2);
+ $jacketsId=catalogUpsertCategory('Jackets & Hoodies','men-jackets-hoodies',$menId,'/assets/p5.webp',3);
+ $pantsId=catalogUpsertCategory('Pants','men-pants',$menId,'/assets/p11.webp',4);
+ $trousersId=catalogUpsertCategory('Trousers','men-trousers',$menId,'/assets/p6.webp',5);
+ $overshirtsId=catalogUpsertCategory('Overshirts','men-overshirts',$menId,'/assets/p8.webp',6);
+
+ // Re-assign earlier Men demo products into their matching subcategories
+ q('UPDATE products SET category_id=? WHERE sku=?',[$tshirtsId,'ZZ-MEN-102']);
+ q('UPDATE products SET category_id=? WHERE sku=?',[$shirtsId,'ZZ-MEN-101']);
+ q('UPDATE products SET category_id=? WHERE sku=?',[$trousersId,'ZZ-MEN-103']);
+
+ // T-shirts demo items
+ catalogSeedProduct($tshirtsId,'ZZ-MEN-102','Monolith Heavyweight Tee','Combed 260 GSM cotton jersey with a structured neckline and clean drop-shoulder drape.','Pitch Black','/assets/p2.webp','S,M,L,XL',99900,129900,24);
+ catalogSeedProduct($tshirtsId,'ZZ-MEN-TS02','Core Supima Crew Tee','Ultra-soft Supima cotton everyday crew-neck tee tailored for a clean modern fit.','Charcoal','/assets/p2.webp','S,M,L,XL',89900,119900,20);
+
+ // Shirts demo items
+ catalogSeedProduct($shirtsId,'ZZ-MEN-101','Solstice Linen Shirt','Breathable pure-linen button-down cut in a relaxed tailored silhouette for warm days and effortless layering.','Natural Cream','/assets/p3.webp','S,M,L,XL',179900,229900,18);
+ catalogSeedProduct($shirtsId,'ZZ-MEN-SH02','Oxford Tailored Everyday Shirt','Crisp brushed-cotton Oxford shirt with a soft button-down collar and curved hem.','Chalk White','/assets/p3.webp','S,M,L,XL',189900,239900,16);
+
+ // Jackets & Hoodies demo items
+ catalogSeedProduct($jacketsId,'ZZ-MEN-JH01','Atelier Heavyweight Fleece Hoodie','420 GSM looped cotton-fleece pullover hoodie with structured double-lined hood and kangaroo pocket.','Charcoal Black','/assets/p5.webp','S,M,L,XL',229900,289900,16);
+ catalogSeedProduct($jacketsId,'ZZ-MEN-JH02','Urban Structured Zip Hoodie','Mid-weight brushed fleece layer finished with matte metal hardware and ribbed cuffs.','Obsidian','/assets/p5.webp','S,M,L,XL',249900,319900,14);
+
+ // Pants demo items
+ catalogSeedProduct($pantsId,'ZZ-MEN-PN01','Indigo Straight Selvedge Jeans','13 oz rigid cotton denim cut in a classic straight leg with tonal contrast stitching.','Deep Indigo','/assets/p11.webp','30,32,34,36',219900,279900,18);
+ catalogSeedProduct($pantsId,'ZZ-MEN-PN02','Relaxed Tapered Everyday Denim','Washed mid-weight denim engineered with subtle comfort stretch for all-day movement.','Rinse Indigo','/assets/p11.webp','30,32,34,36',199900,249900,16);
+
+ // Trousers demo items
+ catalogSeedProduct($trousersId,'ZZ-MEN-103','Field Utility Cargo Trouser','Mid-rise relaxed cargo trousers in washed cotton twill with bellowed side pockets.','Olive','/assets/p6.webp','30,32,34,36',219900,269900,14);
+ catalogSeedProduct($trousersId,'ZZ-MEN-TR02','Tailored Cotton Chino Trouser','Clean flat-front cotton twill chinos with a refined tapered leg for smart-casual dressing.','Olive Drab','/assets/p6.webp','30,32,34,36',189900,239900,18);
+
+ // Overshirts demo items
+ catalogSeedProduct($overshirtsId,'ZZ-MEN-OS01','Terra Textured Twill Overshirt','Heavyweight brushed cotton twill overshirt with dual chest pockets for effortless layering.','Warm Tan','/assets/p8.webp','S,M,L,XL',219900,279900,15);
+ catalogSeedProduct($overshirtsId,'ZZ-MEN-OS02','Brushed Flannel Utility Shacket','Soft peached flannel shirt-jacket designed to bridge crisp mornings and relaxed evenings.','Camel Tan','/assets/p8.webp','S,M,L,XL',239900,299900,12);
 }
 
 function topCategories(bool $onlyActive=true): array {
