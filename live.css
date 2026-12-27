@@ -65,3 +65,19 @@
 /* Account profile settings actions */
 .profile-actions{display:grid;gap:10px;margin-top:16px}
 .profile-actions .btn{width:100%;text-align:center}
+
+/* Brand logo lockup (ZZ monogram + wordmark) */
+.brand-logo{display:inline-flex;align-items:center;gap:10px;text-decoration:none}
+.brand-logo .brand-mark{display:block;height:36px;width:auto;flex:none}
+.brand-logo .brand-text{display:flex;flex-direction:column;line-height:1}
+.brand-logo small{margin-top:4px;text-align:left}
+.footer .brand-logo .brand-mark{height:42px}
+.admin-header .brand-logo .brand-mark{height:32px}
+@media(max-width:700px){
+ .storefront-nav .brand-logo{gap:7px}
+ .storefront-nav .brand-logo .brand-mark{height:30px}
+}
+@media(max-width:360px){
+ .storefront-nav .brand-logo{gap:6px}
+ .storefront-nav .brand-logo .brand-mark{height:26px}
+}
