@@ -634,12 +634,12 @@ function suggestSearchQuery(string $query): ?string {
  static $vocab=null;
  if($vocab===null){
   $vocab=[
-   'sneakers','shoes','footwear','loafers','boots','sandals','heels','slides',
-   't-shirts','tshirts','shirts','overshirt','overshirts','jackets','hoodies',
-   'pants','trousers','chinos','cargo','denim','jeans','blazers','outerwear',
-   'tops','tees','knitwear','sweater','sweaters','cardigan','bottoms',
-   'watches','watch','chronograph','accessories','belt','belts','wallet','wallets','bag','bags','tote',
-   'jewellery','jewelry','necklace','pendant','earrings','ring','bracelet',
+   'sneaker','sneakers','shoe','shoes','footwear','loafer','loafers','boot','boots','sandal','sandals','heel','heels','slides',
+   't-shirt','t-shirts','tshirt','tshirts','shirt','shirts','overshirt','overshirts','jacket','jackets','hoodie','hoodies',
+   'pant','pants','trouser','trousers','chino','chinos','cargo','denim','jeans','blazer','blazers','outerwear',
+   'top','tops','tee','tees','knitwear','sweater','sweaters','cardigan','bottom','bottoms',
+   'watches','watch','chronograph','accessory','accessories','belt','belts','wallet','wallets','bag','bags','tote',
+   'jewellery','jewelry','necklace','pendant','earring','earrings','ring','bracelet',
    'men','women','black','white','olive','beige','camel','charcoal','navy','tan','brown','cotton','linen','leather','suede'
   ];
   try {

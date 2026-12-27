@@ -362,19 +362,35 @@ case 'category':
 case 'shop':
  $category=max(0,(int)($_GET['category']??0));
  $search=substr(trim((string)($_GET['q']??'')),0,100);
+ $exactSearch=($_GET['exact']??'')==='1';
  $prevQ=substr(trim((string)($_GET['prev_q']??'')),0,100);
  $prevAuto=max(0,(int)($_GET['auto_cat']??0));
  if($prevAuto>0&&$category===$prevAuto&&strtolower($search)!==strtolower($prevQ))$category=0;
- $smart=catalogResolveSmartSearch($search,$category);
- $effectiveCat=$smart['category_id'];
- $autoCat=$smart['auto_category'];
- $baseArgs=[];$baseWhere='WHERE p.active=1 AND c.active=1';
- if($effectiveCat){$cIds=categoryTreeIds($effectiveCat);$ph=implode(',',array_fill(0,count($cIds),'?'));$baseWhere.=" AND p.category_id IN ({$ph})";$baseArgs=array_merge($baseArgs,$cIds);}
- if($smart['remaining_tokens']){[$sClause,$sArgs]=catalogSearchClause($search,$smart['remaining_tokens']);$baseWhere.=$sClause;$baseArgs=array_merge($baseArgs,$sArgs);}
- elseif($search!==''&&!$autoCat){[$sClause,$sArgs]=catalogSearchClause($search);$baseWhere.=$sClause;$baseArgs=array_merge($baseArgs,$sArgs);}
+ $buildShopBase=static function(string $qStr,int $catId): array {
+  $sm=catalogResolveSmartSearch($qStr,$catId);
+  $eCat=$sm['category_id'];
+  $aCat=$sm['auto_category'];
+  $bArgs=[];$bWhere='WHERE p.active=1 AND c.active=1';
+  if($eCat){$cIds=categoryTreeIds($eCat);$ph=implode(',',array_fill(0,count($cIds),'?'));$bWhere.=" AND p.category_id IN ({$ph})";$bArgs=array_merge($bArgs,$cIds);}
+  if($sm['remaining_tokens']){[$sClause,$sArgs]=catalogSearchClause($qStr,$sm['remaining_tokens']);$bWhere.=$sClause;$bArgs=array_merge($bArgs,$sArgs);}
+  elseif($qStr!==''&&!$aCat){[$sClause,$sArgs]=catalogSearchClause($qStr);$bWhere.=$sClause;$bArgs=array_merge($bArgs,$sArgs);}
+  return [$sm,$eCat,$aCat,$bWhere,$bArgs];
+ };
+ $effectiveSearch=$search;
+ $autoCorrectedTo=null;
+ [$smart,$effectiveCat,$autoCat,$baseWhere,$baseArgs]=$buildShopBase($effectiveSearch,$category);
 
  // Collect filter facets from base search/category result set
  $facetRows=all("SELECT p.color,p.sizes,p.price_paise FROM products p JOIN categories c ON c.id=p.category_id LEFT JOIN categories pc ON pc.id=c.parent_id {$baseWhere}",$baseArgs);
+ $didYouMean=$search!==''?suggestSearchQuery($search):null;
+ if(!$facetRows&&!$exactSearch&&$didYouMean!==null&&strtolower($didYouMean)!==strtolower($search)){
+  [$fbSmart,$fbCat,$fbAuto,$fbWhere,$fbArgs]=$buildShopBase($didYouMean,$category);
+  $fbFacets=all("SELECT p.color,p.sizes,p.price_paise FROM products p JOIN categories c ON c.id=p.category_id LEFT JOIN categories pc ON pc.id=c.parent_id {$fbWhere}",$fbArgs);
+  if($fbFacets){
+   $smart=$fbSmart;$effectiveCat=$fbCat;$autoCat=$fbAuto;$baseWhere=$fbWhere;$baseArgs=$fbArgs;$facetRows=$fbFacets;
+   $effectiveSearch=$didYouMean;$autoCorrectedTo=$didYouMean;
+  }
+ }
  $availColors=[];$availSizes=[];$facetMin=null;$facetMax=null;
  foreach($facetRows as $fr){
   $col=trim((string)($fr['color']??''));
@@ -415,7 +431,6 @@ case 'shop':
  $more=count($ps)>24;$ps=array_slice($ps,0,24);
  $shopTotal=(int)scalar('SELECT COUNT(*) FROM products p JOIN categories c ON c.id=p.category_id LEFT JOIN categories pc ON pc.id=c.parent_id '.$whereSql,$args);
  $shopInStock=(int)scalar('SELECT COUNT(*) FROM products p JOIN categories c ON c.id=p.category_id LEFT JOIN categories pc ON pc.id=c.parent_id '.$whereSql.' AND p.stock>0',$args);
- $didYouMean=$search!==''?suggestSearchQuery($search):null;
  $shopRootCat=null;$shopSubs=[];
  if($effectiveCat){
   $selCat=findCategoryById($effectiveCat);
@@ -433,7 +448,9 @@ case 'shop':
  ?>
  <h1><?=$search!==''?'Search: '.e($search):'Shop the collection'?></h1>
  <p class="cat-subtitle"><?php if($shopInStock===$shopTotal):?><?=$shopTotal?> <?=$shopTotal===1?'item':'items'?> in stock<?php else:?><?=$shopTotal?> <?=$shopTotal===1?'product':'products'?> (<?=$shopInStock?> in stock)<?php endif;?></p>
- <?php if($didYouMean):?>
+ <?php if($autoCorrectedTo!==null):?>
+ <div class="did-you-mean">Showing results for <strong><?=e($autoCorrectedTo)?></strong>. Search instead for <a class="textlink" href="<?=e('/?'.http_build_query(['page'=>'shop','q'=>$search,'sort'=>$sort,'exact'=>'1']))?>"><?=e($search)?></a></div>
+ <?php elseif($didYouMean):?>
  <div class="did-you-mean">Did you mean <a class="textlink" href="<?=e('/?'.http_build_query(['page'=>'shop','q'=>$didYouMean,'sort'=>$sort]))?>"><strong><?=e($didYouMean)?></strong></a>?</div>
  <?php endif;?>
  <div class="cat-controls-bar">
