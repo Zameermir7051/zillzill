@@ -261,13 +261,32 @@ case 'category':
  <div class="pager"><?php $base='/?'.http_build_query(['page'=>'category','slug'=>$activeCat['slug'],'q'=>$search,'sort'=>$sort]);if($pg>1):?><a class="btn light" href="<?=e($base.'&pg='.($pg-1))?>">Previous</a><?php endif;if($more):?><a class="btn light" href="<?=e($base.'&pg='.($pg+1))?>">Next</a><?php endif;?></div>
  <?php break;
 case 'shop':
- $category=max(0,(int)($_GET['category']??0));$search=substr(trim((string)($_GET['q']??'')),0,100);$args=[];$sql='SELECT p.* FROM products p JOIN categories c ON c.id=p.category_id LEFT JOIN categories pc ON pc.id=c.parent_id WHERE p.active=1 AND c.active=1';
- if($category){$cIds=categoryTreeIds($category);$ph=implode(',',array_fill(0,count($cIds),'?'));$sql.=" AND p.category_id IN ({$ph})";$args=array_merge($args,$cIds);}
- if($search!==''){[$sClause,$sArgs]=catalogSearchClause($search);$sql.=$sClause;$args=array_merge($args,$sArgs);}
+ $category=max(0,(int)($_GET['category']??0));
+ $search=substr(trim((string)($_GET['q']??'')),0,100);
+ $prevQ=substr(trim((string)($_GET['prev_q']??'')),0,100);
+ $prevAuto=max(0,(int)($_GET['auto_cat']??0));
+ if($prevAuto>0&&$category===$prevAuto&&strtolower($search)!==strtolower($prevQ))$category=0;
+ $smart=catalogResolveSmartSearch($search,$category);
+ $effectiveCat=$smart['category_id'];
+ $autoCat=$smart['auto_category'];
+ $args=[];$sql='SELECT p.* FROM products p JOIN categories c ON c.id=p.category_id LEFT JOIN categories pc ON pc.id=c.parent_id WHERE p.active=1 AND c.active=1';
+ if($effectiveCat){$cIds=categoryTreeIds($effectiveCat);$ph=implode(',',array_fill(0,count($cIds),'?'));$sql.=" AND p.category_id IN ({$ph})";$args=array_merge($args,$cIds);}
+ if($smart['remaining_tokens']){[$sClause,$sArgs]=catalogSearchClause($search,$smart['remaining_tokens']);$sql.=$sClause;$args=array_merge($args,$sArgs);}
+ elseif($search!==''&&!$autoCat){[$sClause,$sArgs]=catalogSearchClause($search);$sql.=$sClause;$args=array_merge($args,$sArgs);}
  $pg=max(1,min(1000,(int)($_GET['pg']??1)));$offset=($pg-1)*24;
- $sort=(string)($_GET['sort']??'new');$order=['new'=>'p.id DESC','low'=>'p.price_paise ASC,p.id','high'=>'p.price_paise DESC,p.id','name'=>'p.name ASC,p.id'][$sort]??'p.id DESC';$ps=all($sql.' ORDER BY '.$order.' LIMIT 25 OFFSET '.$offset,$args);$more=count($ps)>24;$ps=array_slice($ps,0,24);?>
- <h1>Shop the collection</h1><form class="filterbar" method="get"><input type="hidden" name="page" value="shop"><label>Search<input type="search" name="q" value="<?=e($search)?>" placeholder="Name or keyword"></label><label>Category<select name="category"><option value="0">All categories</option><?php foreach(allCategoriesHierarchical() as $c):?><option value="<?=$c['id']?>" <?=$category==(int)$c['id']?'selected':''?>><?=e($c['display_name'])?></option><?php endforeach;?></select></label><label>Sort<select name="sort"><?php foreach(['new'=>'Newest','low'=>'Price: low to high','high'=>'Price: high to low','name'=>'Name'] as $key=>$label):?><option value="<?=$key?>" <?=$key===$sort?'selected':''?>><?=$label?></option><?php endforeach;?></select></label><button class="btn">Apply filters</button></form>
- <?php if(!$ps):?><div class="empty">No products found.</div><?php else:?><div class="products"><?php foreach($ps as $x)productCard($x);?></div><?php endif;?><div class="pager"><?php $base='/?'.http_build_query(['page'=>'shop','category'=>$category,'q'=>$search,'sort'=>$sort]);if($pg>1):?><a class="btn light" href="<?=e($base.'&pg='.($pg-1))?>">Previous</a><?php endif;if($more):?><a class="btn light" href="<?=e($base.'&pg='.($pg+1))?>">Next</a><?php endif;?></div><?php break;
+ $sort=(string)($_GET['sort']??'new');$order=['new'=>'p.id DESC','low'=>'p.price_paise ASC,p.id','high'=>'p.price_paise DESC,p.id','name'=>'p.name ASC,p.id'][$sort]??'p.id DESC';$ps=all($sql.' ORDER BY '.$order.' LIMIT 25 OFFSET '.$offset,$args);$more=count($ps)>24;$ps=array_slice($ps,0,24);
+ $shopRootCat=null;$shopSubs=[];
+ if($effectiveCat){
+  $selCat=findCategoryById($effectiveCat);
+  if($selCat){
+   $shopRootCat=!empty($selCat['parent_id'])?findCategoryById((int)$selCat['parent_id']):$selCat;
+   if($shopRootCat)$shopSubs=subCategories((int)$shopRootCat['id']);
+  }
+ }
+ ?>
+ <h1>Shop the collection</h1><form class="filterbar" method="get"><input type="hidden" name="page" value="shop"><input type="hidden" name="prev_q" value="<?=e($search)?>"><input type="hidden" name="auto_cat" value="<?=$autoCat?(int)$autoCat['id']:0?>"><label>Search<input type="search" name="q" value="<?=e($search)?>" placeholder="Try: watches for men, shirts..."></label><label>Category<select name="category"><option value="0">All categories</option><?php foreach(allCategoriesHierarchical() as $c):?><option value="<?=$c['id']?>" <?=$effectiveCat==(int)$c['id']?'selected':''?>><?=e($c['display_name'])?></option><?php endforeach;?></select></label><label>Sort<select name="sort"><?php foreach(['new'=>'Newest','low'=>'Price: low to high','high'=>'Price: high to low','name'=>'Name'] as $key=>$label):?><option value="<?=$key?>" <?=$key===$sort?'selected':''?>><?=$label?></option><?php endforeach;?></select></label><button class="btn">Apply filters</button></form>
+ <?php if($autoCat||$shopSubs):?><div class="subcat-tabs" role="navigation" aria-label="Quick category filters"><?php if($shopRootCat&&$shopSubs):?><a class="subcat-tab <?=$effectiveCat===(int)$shopRootCat['id']?'is-active':''?>" href="<?=e('/?'.http_build_query(['page'=>'shop','category'=>(int)$shopRootCat['id'],'q'=>implode(' ',$smart['remaining_tokens']),'sort'=>$sort]))?>">All <?=e($shopRootCat['name'])?></a><?php foreach($shopSubs as $sc):?><a class="subcat-tab <?=$effectiveCat===(int)$sc['id']?'is-active':''?>" href="<?=e('/?'.http_build_query(['page'=>'shop','category'=>(int)$sc['id'],'q'=>implode(' ',$smart['remaining_tokens']),'sort'=>$sort]))?>"><?=e($sc['name'])?></a><?php endforeach;?><?php endif;?><?php if($autoCat):?><a class="subcat-tab" href="/?page=shop">Clear filter &times;</a><?php endif;?></div><?php endif;?>
+ <?php if(!$ps):?><div class="empty">No products found.</div><?php else:?><div class="products"><?php foreach($ps as $x)productCard($x);?></div><?php endif;?><div class="pager"><?php $base='/?'.http_build_query(['page'=>'shop','category'=>$effectiveCat,'q'=>$search,'sort'=>$sort]);if($pg>1):?><a class="btn light" href="<?=e($base.'&pg='.($pg-1))?>">Previous</a><?php endif;if($more):?><a class="btn light" href="<?=e($base.'&pg='.($pg+1))?>">Next</a><?php endif;?></div><?php break;
 case 'product':
  if(!$p):?><h1>Product unavailable</h1><a class="btn" href="/?page=shop">Back to shop</a><?php break;endif;
  $pCat=findCategoryById((int)$p['category_id']);

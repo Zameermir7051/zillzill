@@ -256,32 +256,133 @@ function catalogSearchNormExpr(string $col): string {
  return "CONCAT(' ', LOWER(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE({$col},''), ',', ' '), '.', ' '), '/', ' '), '(', ' '), ')', ' ')), ' ')";
 }
 
-function catalogSearchClause(string $search): array {
+function catalogSearchTokenize(string $search): array {
  $raw=strtolower(trim($search));
- if($raw==='')return ['',[]];
+ if($raw==='')return [];
  $raw=preg_replace('/\bt\s+shirts?\b/','t-shirt',$raw)??$raw;
- $tokens=preg_split('/\s+/',$raw)?:[];
- $tokens=array_values(array_slice(array_filter($tokens,static fn($t)=>$t!==''),0,6));
+ $raw=preg_replace('/\bshirt\s+jackets?\b/','shacket',$raw)??$raw;
+ $parts=preg_split('/\s+/',$raw)?:[];
+ $stop=['for','of','in','the','a','an','to','with','and','&','by','on','at','from','wear','wearing','best','new','latest','buy','online','shop','show','me','all'];
+ $tokens=[];
+ foreach($parts as $tok){
+  $tok=trim($tok,".,/()[]'\"");
+  if($tok===''||in_array($tok,$stop,true))continue;
+  if(in_array($tok,["men's",'mens','male','gents','boys'],true))$tok='men';
+  elseif(in_array($tok,["women's",'womens','female','ladies','girls','woman'],true))$tok='women';
+  elseif($tok==='jewelry')$tok='jewellery';
+  $tokens[]=$tok;
+  if(count($tokens)>=6)break;
+ }
+ return array_values(array_unique($tokens));
+}
+
+function catalogTokenVariants(string $tok): array {
+ $variants=[$tok];
+ if(strlen($tok)>4&&substr($tok,-2)==='es')$variants[]=substr($tok,0,-2);
+ if(strlen($tok)>3&&substr($tok,-1)==='s')$variants[]=substr($tok,0,-1);
+ if(strlen($tok)>=3&&substr($tok,-1)!=='s'){
+  $variants[]=$tok.'s';
+  if(preg_match('/(ch|sh|x|z)$/',$tok))$variants[]=$tok.'es';
+ }
+ if(in_array($tok,['tshirt','tshirts','t-shirt','t-shirts','tee','tees'],true)){
+  $variants=['t-shirt','t-shirts','tshirt','tshirts','tee','tees'];
+ }
+ return array_values(array_unique(array_filter($variants,static fn($v)=>$v!=='')));
+}
+
+function catalogCategoryKeywords(string $name): array {
+ $n=strtolower(trim($name));
+ $direct=[];$hints=[];
+ foreach(preg_split('/[\s&\/,]+/',$n)?:[] as $w){
+  $w=trim($w);
+  if($w==='')continue;
+  $direct=array_merge($direct,catalogTokenVariants($w));
+ }
+ $directAliases=[
+  'watches'=>['watch','watches','timepiece','timepieces'],
+  'footwear'=>['footwear','shoe','shoes'],
+  'accessories'=>['accessory','accessories'],
+  'jewellery'=>['jewellery','jewelry'],
+  't-shirts'=>['t-shirt','t-shirts','tshirt','tshirts','tee','tees'],
+  'shirts'=>['shirt','shirts'],
+  'jackets & hoodies'=>['jacket','jackets','hoodie','hoodies'],
+  'pants'=>['pant','pants'],
+  'trousers'=>['trouser','trousers'],
+  'overshirts'=>['overshirt','overshirts'],
+  'men'=>['men'],
+  'women'=>['women'],
+ ];
+ $hintAliases=[
+  'footwear'=>['sneaker','sneakers','loafer','loafers','mule','mules','boot','boots','heel','heels','sandal','sandals'],
+  'accessories'=>['belt','belts','cap','caps','tote','totes','bag','bags','sunglasses','scarf','scarves','cardholder','wallet','wallets'],
+  'jewellery'=>['necklace','necklaces','pendant','pendants','earring','earrings','hoop','hoops','bracelet','bracelets','cuff','cuffs','ring','rings'],
+  'pants'=>['jean','jeans','denim'],
+  'trousers'=>['chino','chinos','cargo','cargos'],
+  'overshirts'=>['shacket','shackets'],
+ ];
+ if(isset($directAliases[$n]))$direct=array_merge($direct,$directAliases[$n]);
+ if(isset($hintAliases[$n]))$hints=array_merge($hints,$hintAliases[$n]);
+ return [array_values(array_unique($direct)),array_values(array_unique($hints))];
+}
+
+function catalogResolveSmartSearch(string $search,int $explicitCatId=0): array {
+ $tokens=catalogSearchTokenize($search);
+ if(!$tokens||$explicitCatId>0){
+  return ['category_id'=>$explicitCatId,'auto_category'=>null,'remaining_tokens'=>$tokens];
+ }
+ $cats=allCategoriesHierarchical(true);
+ $best=null;$bestScore=0;$bestConsumed=[];
+ foreach($cats as $c){
+  [$cDirect,$cHints]=catalogCategoryKeywords((string)$c['name']);
+  $cAll=array_merge($cDirect,$cHints);
+  $isSub=!empty($c['is_sub']);
+  if(!$isSub){
+   $matchedDirect=[];$matchedAny=[];
+   foreach($tokens as $t){
+    if(in_array($t,$cDirect,true))$matchedDirect[]=$t;
+    if(in_array($t,$cAll,true))$matchedAny[]=$t;
+   }
+   if(!$matchedAny)continue;
+   $score=($matchedDirect?50:35)+count($matchedAny)*5;
+   if($score>$bestScore){
+    $best=$c;$bestScore=$score;$bestConsumed=$matchedDirect;
+   }
+  }else{
+   [$pDirect,$pHints]=catalogCategoryKeywords((string)($c['parent_name']??''));
+   $pAll=array_merge($pDirect,$pHints);
+   $pMatchDirect=[];$pMatchAny=[];$cMatchDirect=[];$cMatchAny=[];
+   foreach($tokens as $t){
+    if(in_array($t,$pDirect,true))$pMatchDirect[]=$t;
+    if(in_array($t,$pAll,true))$pMatchAny[]=$t;
+    if(in_array($t,$cDirect,true))$cMatchDirect[]=$t;
+    if(in_array($t,$cAll,true))$cMatchAny[]=$t;
+   }
+   if(!$pMatchAny||!$cMatchAny)continue;
+   // Ensure distinct tokens matched parent and child
+   $union=array_values(array_unique(array_merge($pMatchAny,$cMatchAny)));
+   if(count($union)<2)continue;
+   $score=100+count($union)*10+(($pMatchDirect&&$cMatchDirect)?10:0);
+   if($score>$bestScore){
+    $best=$c;$bestScore=$score;
+    $bestConsumed=array_values(array_unique(array_merge($pMatchDirect,$cMatchDirect)));
+   }
+  }
+ }
+ if(!$best){
+  return ['category_id'=>0,'auto_category'=>null,'remaining_tokens'=>$tokens];
+ }
+ $remaining=array_values(array_diff($tokens,$bestConsumed));
+ return ['category_id'=>(int)$best['id'],'auto_category'=>$best,'remaining_tokens'=>$remaining];
+}
+
+function catalogSearchClause(string $search,?array $preTokens=null): array {
+ $tokens=$preTokens!==null?$preTokens:catalogSearchTokenize($search);
  if(!$tokens)return ['',[]];
  $fields=['p.name','p.description','p.color','p.sku','c.name','pc.name'];
  $normCols=array_map('catalogSearchNormExpr',$fields);
  $clauses=[];$args=[];
  foreach($tokens as $tok){
-  $tok=trim($tok,".,/()[]'\"");
-  if($tok==='')continue;
-  if(in_array($tok,["men's",'mens'],true))$tok='men';
-  if(in_array($tok,["women's",'womens'],true))$tok='women';
-  $variants=[$tok];
-  if(strlen($tok)>4&&substr($tok,-2)==='es')$variants[]=substr($tok,0,-2);
-  if(strlen($tok)>3&&substr($tok,-1)==='s')$variants[]=substr($tok,0,-1);
-  if(strlen($tok)>=3&&substr($tok,-1)!=='s'){
-   $variants[]=$tok.'s';
-   if(preg_match('/(ch|sh|x|z)$/',$tok))$variants[]=$tok.'es';
-  }
-  if(in_array($tok,['tshirt','tshirts','t-shirt','t-shirts','tee','tees'],true)){
-   $variants=['t-shirt','t-shirts','tshirt','tshirts','tee','tees'];
-  }
-  $variants=array_values(array_unique(array_filter($variants,static fn($v)=>$v!=='')));
+  $variants=catalogTokenVariants($tok);
   $orParts=[];
   foreach($variants as $v){
    $like='% '.$v.' %';
