@@ -170,7 +170,6 @@ head($headTitle);
    <div class="eyebrow">Shop by category</div>
    <h1>Explore the collection</h1>
   </div>
-  <a class="textlink" href="/?page=shop">View all</a>
  </div>
  <div class="cat-slider-wrap">
   <div class="cat-slider-track">
@@ -189,7 +188,7 @@ head($headTitle);
   </div>
  </div>
 </section>
-<section class="section wrap"><div class="section-head"><h2>Shop the collection</h2><a class="textlink" href="/?page=shop">View all</a></div><?php $ps=all('SELECT p.* FROM products p JOIN categories c ON c.id=p.category_id WHERE p.active=1 AND c.active=1 ORDER BY p.created_at DESC,p.id DESC LIMIT 8');if(!$ps):?><div class="empty">Our collection is being prepared. Check back soon.</div><?php else:?><div class="products"><?php foreach($ps as $x)productCard($x);?></div><?php endif;?></section>
+<section class="section wrap"><div class="section-head"><h2>Shop the collection</h2></div><?php $ps=all('SELECT p.* FROM products p JOIN categories c ON c.id=p.category_id WHERE p.active=1 AND c.active=1 ORDER BY p.created_at DESC,p.id DESC LIMIT 8');if(!$ps):?><div class="empty">Our collection is being prepared. Check back soon.</div><?php else:?><div class="products"><?php foreach($ps as $x)productCard($x);?></div><?php endif;?></section>
 <?php $homeRecent=recentlyViewedProducts(0,4); ?>
 <section class="section wrap recent-section" data-recent-shelf data-recent-exclude="0" <?=$homeRecent?'':'hidden'?>>
  <div class="section-head"><h2>Recently viewed</h2></div>
