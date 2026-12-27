@@ -66,18 +66,17 @@
 .profile-actions{display:grid;gap:10px;margin-top:16px}
 .profile-actions .btn{width:100%;text-align:center}
 
-/* Brand logo lockup (ZZ monogram + wordmark) */
-.brand-logo{display:inline-flex;align-items:center;gap:10px;text-decoration:none}
-.brand-logo .brand-mark{display:block;height:36px;width:auto;flex:none}
-.brand-logo .brand-text{display:flex;flex-direction:column;line-height:1}
-.brand-logo small{margin-top:4px;text-align:left}
-.footer .brand-logo .brand-mark{height:42px}
-.admin-header .brand-logo .brand-mark{height:32px}
+/* Brand logo (exact stacked ZZ + ZILLZILL CLOTHES mark) */
+.brand-logo{display:inline-flex;align-items:center;gap:10px;text-decoration:none;line-height:0;padding:4px 0}
+.brand-logo .brand-logo-img{display:block;height:54px;width:auto;max-width:none;object-fit:contain;background:transparent;flex:none}
+.footer .brand-logo{display:inline-flex;margin:0 0 12px;padding:0}
+.footer .brand-logo .brand-logo-img{height:74px}
+.admin-header .brand-logo .brand-logo-img{height:48px}
+.admin-brand-tag{font-size:10px;font-weight:700;letter-spacing:.18em;text-transform:uppercase;color:var(--muted);line-height:1;padding-left:10px;border-left:1px solid var(--line)}
 @media(max-width:700px){
- .storefront-nav .brand-logo{gap:7px}
- .storefront-nav .brand-logo .brand-mark{height:30px}
+ .storefront-nav.nav{min-height:68px;padding:6px 0}
+ .storefront-nav .brand-logo .brand-logo-img{height:48px}
 }
 @media(max-width:360px){
- .storefront-nav .brand-logo{gap:6px}
- .storefront-nav .brand-logo .brand-mark{height:26px}
+ .storefront-nav .brand-logo .brand-logo-img{height:42px}
 }
