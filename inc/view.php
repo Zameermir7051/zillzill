@@ -1,6 +1,6 @@
 <?php
 function head(string $title,bool $admin=false): void {global $config;$u=$admin?meAdmin():me();$n=$u?unread((int)$u['id']):0;$topCats=$admin?[]:topCategories();
-?><!doctype html><html lang="en-IN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title><?=e($title)?> | ZillZill Clothes</title><link rel="icon" type="image/svg+xml" href="/assets/favicon.svg?v=2"><link rel="stylesheet" href="/style.css"><meta name="csrf-token" content="<?=e($_SESSION['csrf'])?>"><link rel="stylesheet" href="/live.css?v=nav8"><script defer src="/live.js?v=nav7"></script></head><body class="<?=$admin?'admin-body':''?>"><a class="skip" href="#main">Skip to content</a>
+?><!doctype html><html lang="en-IN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title><?=e($title)?> | ZillZill Clothes</title><link rel="icon" type="image/svg+xml" href="/assets/favicon.svg?v=2"><link rel="stylesheet" href="/style.css"><meta name="csrf-token" content="<?=e($_SESSION['csrf'])?>"><link rel="stylesheet" href="/live.css?v=nav9"><script defer src="/live.js?v=nav7"></script></head><body class="<?=$admin?'admin-body':''?>"><a class="skip" href="#main">Skip to content</a>
 <?php if($admin): ?><header class="admin-header"><a class="logo brand-logo admin-brand-logo" href="/admin/index.php" aria-label="ZillZill Clothes Management"><img class="brand-logo-img" src="/assets/logo.svg?v=2" alt="ZillZill Clothes" width="58" height="48"><span class="admin-brand-tag">Management</span></a><div class="admin-head-links"><a href="/">View store</a><?php if($u&&$u['role']==='admin'):?><a href="/admin/index.php?page=notifications">Notifications <span class="live-badge" data-notify-count data-notify-scope="admin" <?=$n?'':'hidden'?>><?=$n?></span></a><form method="post" action="/admin/index.php"><?=csrf()?><input type="hidden" name="action" value="admin_logout"><button class="linkbutton">Sign out</button></form><?php endif;?></div></header>
 <?php else: ?>
 <div class="topbar">ZILLZILL CLOTHES · INDIA</div>
@@ -15,8 +15,10 @@ function head(string $title,bool $admin=false): void {global $config;$u=$admin?m
   <button type="button" class="nav-search-keyword" data-search-toggle aria-controls="nav-search-bar" aria-expanded="false" title="Search: <?=e($navSearchQ)?>"><?=e($navSearchQ)?></button>
   <?php endif;?>
   <nav class="live-nav" id="storefront-links" aria-label="Shop navigation">
+   <a href="/">Home</a>
    <a href="/?page=<?= $u?'account':'login' ?>">Account</a>
    <a href="/?page=account#orders">My orders</a>
+   <a href="/?page=wishlist">Wishlist</a>
    <details class="nav-dropdown">
     <summary><span>Shop by category</span><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6"/></svg></summary>
     <div class="nav-dropdown-menu">

@@ -1,23 +1,138 @@
 <?php
+function uploadGalleryFile(array $f): string {
+ if(($f['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_OK||($f['size']??0)>2*1024*1024||!is_uploaded_file((string)($f['tmp_name']??'')))throw new RuntimeException('Each gallery image must be a JPEG, PNG or WebP under 2 MB.');
+ $info=@getimagesize($f['tmp_name']);$types=[IMAGETYPE_JPEG=>'jpg',IMAGETYPE_PNG=>'png',IMAGETYPE_WEBP=>'webp'];
+ if(!$info||!isset($types[$info[2]])||$info[0]>5000||$info[1]>5000)throw new RuntimeException('Invalid gallery image.');
+ $path='/uploads/'.bin2hex(random_bytes(16)).'.'.$types[$info[2]];
+ if(!move_uploaded_file($f['tmp_name'],dirname(__DIR__).$path))throw new RuntimeException('Unable to save gallery image.');
+ return $path;
+}
+
 function adminAction(array $admin): void {
  global $db,$config;guard();$a=val('action',40);$back='/admin/index.php';
  try{
  switch($a){
  case 'product_save':
+  ensureCatalogSchema();ensureStorefrontFeaturesSchema();
   $id=intValue('id',0,2147483647);$back='/admin/index.php?page=product&id='.$id;
   $old=$id?one('SELECT * FROM products WHERE id=?',[$id]):null;if($id&&!$old)throw new RuntimeException('Product not found.');
   $name=val('name',160);$sku=val('sku',80);$description=val('description',5000);$color=val('color',80,false);$cat=intValue('category',1,2147483647);
   if(!one('SELECT id FROM categories WHERE id=?',[$cat]))throw new RuntimeException('Category not found.');
-  $price=paise('price');$compare=paise('compare');$stock=intValue('stock',0,1000000);$sizes=val('sizes',255);$parts=array_unique(array_filter(array_map('trim',explode(',',$sizes))));if(!$parts||count($parts)>20)throw new RuntimeException('Enter up to 20 sizes.');foreach($parts as $s)if(strlen($s)>80)throw new RuntimeException('A size is too long.');$sizes=implode(',',$parts);
+  $price=paise('price');$compare=paise('compare');$stock=intValue('stock',0,1000000);$sizes=val('sizes',255);$parts=array_values(array_unique(array_filter(array_map('trim',explode(',',$sizes)))));if(!$parts||count($parts)>20)throw new RuntimeException('Enter up to 20 sizes.');foreach($parts as $s)if(strlen($s)>80)throw new RuntimeException('A size is too long.');$sizes=implode(',',$parts);
   $active=isset($_POST['active'])?1:0;if($price<=0&&$active)throw new RuntimeException('Published products need a positive price.');
   $image=uploadImage($old['image']??'');if(!$image)throw new RuntimeException('Upload a product image.');
+
+  // Parse optional per-size stock map submitted from edit form
+  $sizeStockInput=is_array($_POST['size_stock']??null)?$_POST['size_stock']:[];
+  $validSizeStock=[];
+  if($sizeStockInput){
+   foreach($parts as $sz){
+    if(array_key_exists($sz,$sizeStockInput)&&trim((string)$sizeStockInput[$sz])!==''){
+     $sv=filter_var($sizeStockInput[$sz],FILTER_VALIDATE_INT,['options'=>['min_range'=>0,'max_range'=>1000000]]);
+     if($sv===false)throw new RuntimeException('Enter a valid non-negative stock for size '.$sz.'.');
+     $validSizeStock[$sz]=(int)$sv;
+    }
+   }
+   if(count($validSizeStock)===count($parts)){
+    $stock=array_sum($validSizeStock);
+   }
+  }
+
+  $db->beginTransaction();
   $args=[$cat,$sku,$name,$description,$color,$image,$sizes,$price,$compare,$stock,$active];
-  if($id){$args[]=$id;$args[]=intValue('row_version',1,2147483647);$updated=q('UPDATE products SET category_id=?,sku=?,name=?,description=?,color=?,image=?,sizes=?,price_paise=?,compare_paise=?,stock=?,active=?,row_version=row_version+1 WHERE id=? AND row_version=?',$args)->rowCount();if(!$updated)throw new RuntimeException('Product stock or details changed. Reload and try again.');}
-  else q('INSERT INTO products(category_id,sku,name,description,color,image,sizes,price_paise,compare_paise,stock,active) VALUES (?,?,?,?,?,?,?,?,?,?,?)',$args);
-  flash('Product saved.');redir('/admin/index.php?page=products');
+  if($id){
+   $args[]=$id;$args[]=intValue('row_version',1,2147483647);
+   $updated=q('UPDATE products SET category_id=?,sku=?,name=?,description=?,color=?,image=?,sizes=?,price_paise=?,compare_paise=?,stock=?,active=?,row_version=row_version+1 WHERE id=? AND row_version=?',$args)->rowCount();
+   if(!$updated)throw new RuntimeException('Product stock or details changed. Reload and try again.');
+   $pid=$id;
+  }else{
+   q('INSERT INTO products(category_id,sku,name,description,color,image,sizes,price_paise,compare_paise,stock,active) VALUES (?,?,?,?,?,?,?,?,?,?,?)',$args);
+   $pid=(int)$db->lastInsertId();
+  }
+
+  // Sync per-size stock rows
+  if($validSizeStock){
+   foreach($validSizeStock as $sz=>$sv){
+    q('INSERT INTO product_size_stock(product_id,size,stock) VALUES (?,?,?) ON DUPLICATE KEY UPDATE stock=VALUES(stock)',[$pid,$sz,$sv]);
+   }
+  }
+  $ph=implode(',',array_fill(0,count($parts),'?'));
+  q("DELETE FROM product_size_stock WHERE product_id=? AND size NOT IN ({$ph})",array_merge([$pid],$parts));
+  $savedProd=one('SELECT * FROM products WHERE id=?',[$pid]);
+  if($savedProd)ensureProductSizeStockRows($savedProd,false);
+
+  // Ensure primary image exists in product_images if gallery is empty
+  if((int)scalar('SELECT COUNT(*) FROM product_images WHERE product_id=?',[$pid])===0){
+   q('INSERT INTO product_images(product_id,image_url,alt_text,sort_order) VALUES (?,?,?,0)',[$pid,$image,$name]);
+  }
+
+  // Trigger pending Back-in-Stock & Price-Drop alerts if product is active
+  $emails=[];$bisSent=0;$pdSent=0;
+  $prodUrl=rtrim((string)($config['site_url']??''),'/').'/?page=product&id='.$pid;
+  if($active===1){
+   $curSizeMap=[];
+   foreach(all('SELECT size,stock FROM product_size_stock WHERE product_id=?',[$pid]) as $sr)$curSizeMap[(string)$sr['size']]=(int)$sr['stock'];
+   $bisRows=all('SELECT * FROM back_in_stock_alerts WHERE product_id=? AND notified_at IS NULL',[$pid]);
+   foreach($bisRows as $al){
+    $alSize=(string)$al['size'];
+    $available=$alSize===''?$stock:($curSizeMap[$alSize]??0);
+    if($available>0){
+     $sub='Back in stock: '.$name.($alSize!==''?' ('.$alSize.')':'');
+     $body="Good news from ZillZill Clothes!\n\n".$name.($alSize!==''?' in size '.$alSize:'')." is back in stock.\nPrice: ".money($price)."\n\nShop now:\n".$prodUrl;
+     $emails[]=queueEmail((string)$al['email'],$sub,$body);
+     q('UPDATE back_in_stock_alerts SET notified_at=NOW() WHERE id=?',[(int)$al['id']]);
+     $bisSent++;
+    }
+   }
+   if($price>0){
+    $pdRows=all('SELECT * FROM price_drop_alerts WHERE product_id=? AND notified_at IS NULL AND baseline_paise>?',[$pid,$price]);
+    foreach($pdRows as $al){
+     $sub='Price drop alert: '.$name;
+     $body="The price just dropped on ZillZill Clothes!\n\n".$name."\nWas: ".money((int)$al['baseline_paise'])."\nNow: ".money($price)."\n\nView product:\n".$prodUrl;
+     $emails[]=queueEmail((string)$al['email'],$sub,$body);
+     q('UPDATE price_drop_alerts SET notified_at=NOW() WHERE id=?',[(int)$al['id']]);
+     $pdSent++;
+    }
+   }
+  }
+  $db->commit();
+  if($emails)deliver($emails);
+  $msg='Product saved.';
+  if($bisSent>0)$msg.=' Notified '.$bisSent.' back-in-stock '.($bisSent===1?'shopper':'shoppers').'.';
+  if($pdSent>0)$msg.=' Notified '.$pdSent.' price-drop '.($pdSent===1?'shopper':'shoppers').'.';
+  flash($msg);redir('/admin/index.php?page=product&id='.$pid);
+ case 'product_image_add':
+  ensureStorefrontFeaturesSchema();
+  $pid=intValue('product_id',1,2147483647);$back='/admin/index.php?page=product&id='.$pid;
+  $p=one('SELECT id,name FROM products WHERE id=?',[$pid]);if(!$p)throw new RuntimeException('Product not found.');
+  $alt=val('alt_text',255,false);
+  if(empty($_FILES['gallery_images'])||!is_array($_FILES['gallery_images']['name']))throw new RuntimeException('Select at least one image to upload.');
+  $names=$_FILES['gallery_images']['name'];$count=count($names);
+  $added=0;$nextOrder=(int)scalar('SELECT COALESCE(MAX(sort_order),0)+1 FROM product_images WHERE product_id=?',[$pid]);
+  for($i=0;$i<$count&&$i<8;$i++){
+   if(($_FILES['gallery_images']['error'][$i]??UPLOAD_ERR_NO_FILE)===UPLOAD_ERR_NO_FILE)continue;
+   $file=[
+    'name'=>$_FILES['gallery_images']['name'][$i],
+    'type'=>$_FILES['gallery_images']['type'][$i],
+    'tmp_name'=>$_FILES['gallery_images']['tmp_name'][$i],
+    'error'=>$_FILES['gallery_images']['error'][$i],
+    'size'=>$_FILES['gallery_images']['size'][$i],
+   ];
+   $url=uploadGalleryFile($file);
+   q('INSERT INTO product_images(product_id,image_url,alt_text,sort_order) VALUES (?,?,?,?)',[$pid,$url,$alt!==''?$alt:$p['name'].' — Gallery view',$nextOrder++]);
+   $added++;
+  }
+  if($added===0)throw new RuntimeException('Select at least one image to upload.');
+  flash($added.' gallery '.($added===1?'image':'images').' added.');redir($back);
+ case 'product_image_remove':
+  ensureStorefrontFeaturesSchema();
+  $pid=intValue('product_id',1,2147483647);$imgId=intValue('image_id',1,2147483647);$back='/admin/index.php?page=product&id='.$pid;
+  q('DELETE FROM product_images WHERE id=? AND product_id=?',[$imgId,$pid]);
+  flash('Gallery image removed.');redir($back);
  case 'product_remove':
+  ensureStorefrontFeaturesSchema();
   $back='/admin/index.php?page=products';$id=intValue('id',1,2147483647);$db->beginTransaction();$p=one('SELECT * FROM products WHERE id=? FOR UPDATE',[$id]);if(!$p)throw new RuntimeException('Product not found.');
-  if(one('SELECT id FROM order_items WHERE product_id=? LIMIT 1',[$id])){q('UPDATE products SET active=0,row_version=row_version+1 WHERE id=?',[$id]);flash('Product removed from the store; historical orders retained.');}else{q('DELETE FROM products WHERE id=?',[$id]);flash('Product deleted.');}
+  if(one('SELECT id FROM order_items WHERE product_id=? LIMIT 1',[$id])){q('UPDATE products SET active=0,row_version=row_version+1 WHERE id=?',[$id]);flash('Product removed from the store; historical orders retained.');}else{q('DELETE FROM product_images WHERE product_id=?',[$id]);q('DELETE FROM product_size_stock WHERE product_id=?',[$id]);q('DELETE FROM product_reviews WHERE product_id=?',[$id]);q('DELETE FROM back_in_stock_alerts WHERE product_id=?',[$id]);q('DELETE FROM price_drop_alerts WHERE product_id=?',[$id]);q('DELETE FROM products WHERE id=?',[$id]);flash('Product deleted.');}
   $db->commit();redir($back);
  case 'category_save':
   ensureCatalogSchema();
@@ -71,6 +186,70 @@ function adminAction(array $admin): void {
    foreach(all("SELECT id FROM users WHERE role='admin' AND active=1 AND id<>?",[$admin['id']]) as $a2)notif((int)$a2['id'],$id,$title,$msg);
   }
   $db->commit();deliver($emails);flash('Order updated.');redir($back);
+ case 'return_status':
+  ensureStorefrontFeaturesSchema();
+  $id=intValue('id',1,2147483647);$status=val('status',32);
+  $returnTo=val('return_to',120,false);
+  $back=($returnTo!==''&&strpos($returnTo,'/admin/index.php')===0)?$returnTo:'/admin/index.php?page=returns';
+  if(!in_array($status,['requested','approved','completed','rejected'],true))throw new RuntimeException('Invalid return status.');
+  $db->beginTransaction();
+  $rr=one('SELECT * FROM return_requests WHERE id=? FOR UPDATE',[$id]);if(!$rr)throw new RuntimeException('Return request not found.');
+  q('UPDATE return_requests SET status=? WHERE id=?',[$status,$id]);
+  $emails=[];
+  if((string)$rr['status']!==$status){
+   $kind=ucfirst((string)$rr['request_type']);
+   $title=$kind.' request for '.$rr['order_number'].': '.stateLabel($status);
+   $msg=$kind.' for '.$rr['item_name'].' ('.$rr['item_size'].') is now '.stateLabel($status).'.';
+   $cust=one('SELECT id FROM users WHERE LOWER(email)=? AND active=1 LIMIT 1',[strtolower((string)$rr['email'])]);
+   if($cust)notif((int)$cust['id'],(int)$rr['order_id'],$title,$msg);
+   if(trim((string)$rr['email'])!=='')$emails[]=queueEmail((string)$rr['email'],$title,$msg);
+  }
+  $db->commit();deliver($emails);flash('Return/exchange status updated.');redir($back);
+ case 'review_verify_toggle':
+  ensureStorefrontFeaturesSchema();
+  $back='/admin/index.php?page=reviews';$id=intValue('id',1,2147483647);
+  q('UPDATE product_reviews SET verified_purchase=1-verified_purchase WHERE id=?',[$id]);
+  flash('Review verification status updated.');redir($back);
+ case 'review_remove':
+  ensureStorefrontFeaturesSchema();
+  $back='/admin/index.php?page=reviews';$id=intValue('id',1,2147483647);
+  q('DELETE FROM product_reviews WHERE id=?',[$id]);
+  flash('Review deleted.');redir($back);
+ case 'bis_notify_now':
+  ensureStorefrontFeaturesSchema();
+  $back='/admin/index.php?page=alerts';$id=intValue('id',1,2147483647);
+  $al=one('SELECT a.*,p.name AS product_name,p.price_paise FROM back_in_stock_alerts a JOIN products p ON p.id=a.product_id WHERE a.id=?',[$id]);
+  if(!$al)throw new RuntimeException('Alert not found.');
+  $prodUrl=rtrim((string)($config['site_url']??''),'/').'/?page=product&id='.(int)$al['product_id'];
+  $alSize=(string)$al['size'];
+  $sub='Back in stock: '.$al['product_name'].($alSize!==''?' ('.$alSize.')':'');
+  $body="Good news from ZillZill Clothes!\n\n".$al['product_name'].($alSize!==''?' in size '.$alSize:'')." is back in stock.\nPrice: ".money((int)$al['price_paise'])."\n\nShop now:\n".$prodUrl;
+  $mid=queueEmail((string)$al['email'],$sub,$body);
+  q('UPDATE back_in_stock_alerts SET notified_at=NOW() WHERE id=?',[$id]);
+  deliver([$mid]);
+  flash('Back-in-stock alert sent to '.$al['email'].'.');redir($back);
+ case 'bis_remove':
+  ensureStorefrontFeaturesSchema();
+  $back='/admin/index.php?page=alerts';$id=intValue('id',1,2147483647);
+  q('DELETE FROM back_in_stock_alerts WHERE id=?',[$id]);
+  flash('Back-in-stock alert removed.');redir($back);
+ case 'pd_notify_now':
+  ensureStorefrontFeaturesSchema();
+  $back='/admin/index.php?page=alerts';$id=intValue('id',1,2147483647);
+  $al=one('SELECT a.*,p.name AS product_name,p.price_paise FROM price_drop_alerts a JOIN products p ON p.id=a.product_id WHERE a.id=?',[$id]);
+  if(!$al)throw new RuntimeException('Alert not found.');
+  $prodUrl=rtrim((string)($config['site_url']??''),'/').'/?page=product&id='.(int)$al['product_id'];
+  $sub='Price drop alert: '.$al['product_name'];
+  $body="The price has updated on ZillZill Clothes!\n\n".$al['product_name']."\nTracked price: ".money((int)$al['baseline_paise'])."\nCurrent price: ".money((int)$al['price_paise'])."\n\nView product:\n".$prodUrl;
+  $mid=queueEmail((string)$al['email'],$sub,$body);
+  q('UPDATE price_drop_alerts SET notified_at=NOW() WHERE id=?',[$id]);
+  deliver([$mid]);
+  flash('Price-drop alert sent to '.$al['email'].'.');redir($back);
+ case 'pd_remove':
+  ensureStorefrontFeaturesSchema();
+  $back='/admin/index.php?page=alerts';$id=intValue('id',1,2147483647);
+  q('DELETE FROM price_drop_alerts WHERE id=?',[$id]);
+  flash('Price-drop alert removed.');redir($back);
  case 'read_admin':
   q('UPDATE notifications SET read_at=NOW() WHERE user_id=? AND read_at IS NULL',[$admin['id']]);redir('/admin/index.php?page=notifications');
  case 'test_mail':
@@ -106,9 +285,12 @@ function adminAction(array $admin): void {
  case 'subscriber_remove':
   $back='/admin/index.php?page=subscribers';q('DELETE FROM subscribers WHERE email=?',[emailValue()]);flash('Subscriber removed.');redir($back);
  case 'settings':
-  $back='/admin/index.php?page=settings';$ship=paise('shipping');$email=val('contact_email',254,false);if($email&&!filter_var($email,FILTER_VALIDATE_EMAIL))throw new RuntimeException('Invalid support email.');$policy=val('policy',10000);$privacy=val('privacy',10000);$open=isset($_POST['store_open'])?'1':'0';
+  $back='/admin/index.php?page=settings';$ship=paise('shipping');$email=val('contact_email',254,false);if($email&&!filter_var($email,FILTER_VALIDATE_EMAIL))throw new RuntimeException('Invalid support email.');
+  $waPhone=preg_replace('/[^0-9]/','',val('whatsapp_phone',24,false))??'';
+  if($waPhone!==''&&(strlen($waPhone)<10||strlen($waPhone)>15))throw new RuntimeException('Enter a valid WhatsApp number with country code (10–15 digits), or leave blank.');
+  $policy=val('policy',10000);$privacy=val('privacy',10000);$open=isset($_POST['store_open'])?'1':'0';
   if($open==='1'&&(!$email||strlen($policy)<40||strlen($privacy)<40||!one('SELECT p.id FROM products p JOIN categories c ON c.id=p.category_id WHERE p.active=1 AND p.stock>0 AND c.active=1 LIMIT 1')))throw new RuntimeException('To open the store, enter a support email, approved policy and at least one stocked active product.');
-  $db->beginTransaction();setSetting('store_open',$open);setSetting('shipping_paise',(string)$ship);setSetting('contact_email',$email);setSetting('policy',$policy);setSetting('privacy',$privacy);$db->commit();flash('Store settings saved.');redir($back);
+  $db->beginTransaction();setSetting('store_open',$open);setSetting('shipping_paise',(string)$ship);setSetting('contact_email',$email);setSetting('whatsapp_phone',$waPhone);setSetting('policy',$policy);setSetting('privacy',$privacy);$db->commit();flash('Store settings saved.');redir($back);
  case 'admin_logout':
   logoutAdmin();flash('Signed out of admin panel.');redir('/admin/index.php');
  case 'admin_password':
