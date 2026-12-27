@@ -172,9 +172,8 @@ head($headTitle);
   </div>
   <a class="textlink" href="/?page=shop">View all</a>
  </div>
- <div class="cat-slider-wrap" data-cat-slider>
-  <button type="button" class="cat-slider-btn cat-slider-prev" data-slider-prev aria-label="Scroll categories left" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
-  <div class="cat-slider-track" data-slider-track>
+ <div class="cat-slider-wrap">
+  <div class="cat-slider-track">
    <?php foreach($homeCats as $hc):
     $cover=$hc['image']!==''?$hc['image']:'/assets/p8.webp';
    ?>
@@ -184,18 +183,16 @@ head($headTitle);
     </div>
     <div class="cat-slide-foot">
      <span class="cat-slide-name"><?=e($hc['name'])?></span>
-     <span class="cat-slide-arrow" aria-hidden="true">&rarr;</span>
     </div>
    </a>
    <?php endforeach;?>
   </div>
-  <button type="button" class="cat-slider-btn cat-slider-next" data-slider-next aria-label="Scroll categories right" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg></button>
  </div>
 </section>
 <section class="section wrap"><div class="section-head"><h2>Shop the collection</h2><a class="textlink" href="/?page=shop">View all</a></div><?php $ps=all('SELECT p.* FROM products p JOIN categories c ON c.id=p.category_id WHERE p.active=1 AND c.active=1 ORDER BY p.created_at DESC,p.id DESC LIMIT 8');if(!$ps):?><div class="empty">Our collection is being prepared. Check back soon.</div><?php else:?><div class="products"><?php foreach($ps as $x)productCard($x);?></div><?php endif;?></section>
 <?php $homeRecent=recentlyViewedProducts(0,4); ?>
 <section class="section wrap recent-section" data-recent-shelf data-recent-exclude="0" <?=$homeRecent?'':'hidden'?>>
- <div class="section-head"><h2>Recently viewed</h2><a class="textlink" href="/?page=shop">Continue shopping</a></div>
+ <div class="section-head"><h2>Recently viewed</h2></div>
  <div class="products" data-recent-grid><?php foreach($homeRecent as $rx)productCard($rx);?></div>
 </section>
 <?php else: ?><div class="wrap section live-main"><?php showFlash();
@@ -276,9 +273,8 @@ case 'category':
  </div>
  <?php if($siblingSubs&&!$parentCat):?>
   <section class="subcat-showcase" aria-label="<?=e($rootCat['name'])?> subcategories">
-   <div class="cat-slider-wrap" data-cat-slider>
-    <button type="button" class="cat-slider-btn cat-slider-prev" data-slider-prev aria-label="Scroll subcategories left" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
-    <div class="cat-slider-track" data-slider-track>
+   <div class="cat-slider-wrap">
+    <div class="cat-slider-track">
      <?php foreach($siblingSubs as $sc):
       $scCover=$sc['image']!==''?$sc['image']:'/assets/p8.webp';
      ?>
@@ -288,12 +284,10 @@ case 'category':
       </div>
       <div class="cat-slide-foot">
        <span class="cat-slide-name"><?=e($sc['name'])?></span>
-       <span class="cat-slide-arrow" aria-hidden="true">&rarr;</span>
       </div>
      </a>
      <?php endforeach;?>
     </div>
-    <button type="button" class="cat-slider-btn cat-slider-next" data-slider-next aria-label="Scroll subcategories right" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg></button>
    </div>
   </section>
  <?php endif;?>
