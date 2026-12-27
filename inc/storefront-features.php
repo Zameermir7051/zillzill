@@ -661,7 +661,8 @@ function suggestSearchQuery(string $query): ?string {
  $out=[];
  foreach($tokens as $tok){
   $clean=preg_replace('/[^a-z0-9-]/','',$tok)??'';
-  if(strlen($clean)<3||in_array($clean,$vocab,true)){$out[]=$tok;continue;}
+  static $stopWords=['for','and','the','with','from','under','over','above','below','new','all','best','cheap','sale','buy','shop','online','mens','womens','man','woman','boy','boys','girl','girls','unisex'];
+  if(strlen($clean)<3||in_array($clean,$stopWords,true)||in_array($clean,$vocab,true)){$out[]=$tok;continue;}
   $bestWord=null;$bestDist=99;
   $maxDist=strlen($clean)<=5?1:2;
   foreach($vocab as $w){

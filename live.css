@@ -466,3 +466,29 @@
  .topbar,.header,.footer,.zz-support-fab,.pdp-sticky-bar,.no-print{display:none !important}
  .invoice-sheet{border:none;padding:0;box-shadow:none}
 }
+
+/* Navbar search keyword & back button (search results header) */
+.storefront-nav .nav-back{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;min-width:36px;flex:none;color:var(--ink);text-decoration:none;border-radius:6px;margin-left:-6px}
+.storefront-nav .nav-back svg{display:block;width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.storefront-nav .nav-back:hover,.storefront-nav .nav-back:focus-visible{color:var(--accent)}
+.storefront-nav .nav-search-keyword{flex:0 1 auto;max-width:220px;min-width:0;border:0;background:transparent;padding:6px 4px;margin:0;font-family:inherit;font-size:14px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--ink);text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.storefront-nav .nav-search-keyword:hover,.storefront-nav .nav-search-keyword:focus-visible{color:var(--accent)}
+.storefront-nav.has-search-keyword>.logo{margin-right:0}
+@media(max-width:1100px){
+ .storefront-nav.has-search-keyword>.logo{margin-right:0}
+ .storefront-nav.has-search-keyword .nav-search-keyword{flex:1 1 auto;max-width:none;margin-right:auto}
+}
+@media(max-width:700px){
+ .storefront-nav.has-search-keyword.nav{gap:4px}
+ .storefront-nav.has-search-keyword .brand-logo .brand-logo-img{height:38px}
+ .storefront-nav.has-search-keyword .nav-search-keyword{font-size:13.5px;letter-spacing:.03em;padding:6px 2px}
+ .storefront-nav.has-search-keyword .nav-action,
+ .storefront-nav.has-search-keyword .nav-menu{width:36px;min-width:36px;height:38px;min-height:38px}
+ .storefront-nav.has-search-keyword .nav-action svg,
+ .storefront-nav.has-search-keyword .nav-menu svg{width:22px;height:22px}
+}
+@media(max-width:360px){
+ .storefront-nav.has-search-keyword .brand-logo .brand-logo-img{height:32px}
+ .storefront-nav.has-search-keyword .nav-back{width:30px;min-width:30px}
+ .storefront-nav.has-search-keyword .nav-search-keyword{font-size:12.5px}
+}

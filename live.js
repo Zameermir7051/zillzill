@@ -5,10 +5,11 @@
 
  // Navbar search & menu
  const searchBar=document.getElementById('nav-search-bar');
- const searchToggle=document.querySelector('[data-search-toggle]');
+ const searchToggles=Array.from(document.querySelectorAll('[data-search-toggle]'));
  const searchClose=document.querySelector('[data-search-close]');
- const setSearch=open=>{if(!searchBar||!searchToggle)return;searchBar.hidden=!open;searchToggle.setAttribute('aria-expanded',String(open));if(open){const nav=document.querySelector('.live-nav');if(nav&&nav.classList.contains('open')){nav.classList.remove('open');const mt=document.querySelector('[data-menu]');if(mt)mt.setAttribute('aria-expanded','false');}const inp=searchBar.querySelector('input[type="search"]');if(inp)setTimeout(()=>inp.focus(),10);}};
- if(searchToggle&&searchBar){searchToggle.addEventListener('click',()=>setSearch(searchBar.hidden));if(searchClose)searchClose.addEventListener('click',()=>setSearch(false));document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!searchBar.hidden)setSearch(false);});}
+ const setSearch=open=>{if(!searchBar||!searchToggles.length)return;searchBar.hidden=!open;searchToggles.forEach(t=>t.setAttribute('aria-expanded',String(open)));if(open){const nav=document.querySelector('.live-nav');if(nav&&nav.classList.contains('open')){nav.classList.remove('open');const mt=document.querySelector('[data-menu]');if(mt)mt.setAttribute('aria-expanded','false');}const inp=searchBar.querySelector('input[type="search"]');if(inp)setTimeout(()=>{inp.focus();inp.select();},10);}};
+ if(searchToggles.length&&searchBar){searchToggles.forEach(t=>t.addEventListener('click',()=>setSearch(searchBar.hidden)));if(searchClose)searchClose.addEventListener('click',()=>setSearch(false));document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!searchBar.hidden)setSearch(false);});}
+ document.querySelectorAll('[data-nav-back]').forEach(a=>a.addEventListener('click',e=>{try{if(window.history.length>1&&document.referrer&&new URL(document.referrer).origin===window.location.origin){e.preventDefault();window.history.back();}}catch(_){}}));
  const toggle=document.querySelector('[data-menu]');if(toggle)toggle.addEventListener('click',()=>{setSearch(false);const nav=document.querySelector('.live-nav');nav.classList.toggle('open');toggle.setAttribute('aria-expanded',nav.classList.contains('open'))});
  document.addEventListener('click',e=>{document.querySelectorAll('.nav-dropdown[open]').forEach(d=>{if(!d.contains(e.target))d.removeAttribute('open');});});
 

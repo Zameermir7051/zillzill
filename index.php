@@ -436,18 +436,6 @@ case 'shop':
  <?php if($didYouMean):?>
  <div class="did-you-mean">Did you mean <a class="textlink" href="<?=e('/?'.http_build_query(['page'=>'shop','q'=>$didYouMean,'sort'=>$sort]))?>"><strong><?=e($didYouMean)?></strong></a>?</div>
  <?php endif;?>
- <div class="shop-search-wrap">
-  <form class="filterbar" method="get" id="shop-search-form">
-   <input type="hidden" name="page" value="shop">
-   <input type="hidden" name="prev_q" value="<?=e($search)?>">
-   <input type="hidden" name="auto_cat" value="<?=$autoCat?(int)$autoCat['id']:0?>">
-   <input type="hidden" name="sort" value="<?=e($sort)?>">
-   <label>Search<input type="search" name="q" value="<?=e($search)?>" placeholder="Try: watches for men, shirts, sneakers..." autocomplete="off" data-search-autocomplete="shop-search-suggest"></label>
-   <label>Category<select name="category" data-auto-submit><option value="0">All categories</option><?php foreach(allCategoriesHierarchical() as $c):?><option value="<?=$c['id']?>" <?=$effectiveCat==(int)$c['id']?'selected':''?>><?=e($c['display_name'])?></option><?php endforeach;?></select></label>
-   <button class="btn">Search</button>
-  </form>
-  <div class="search-suggest-box" id="shop-search-suggest" hidden></div>
- </div>
  <div class="cat-controls-bar">
   <button type="button" class="cat-filter-trigger <?=$activeFilterCount?'is-active':''?>" data-filter-open aria-controls="cat-filter-modal" aria-expanded="false">
    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 6h16M7 12h10M10 18h4"/></svg>
@@ -491,7 +479,6 @@ case 'shop':
    </form>
   </div>
  </div>
- <?php if($autoCat||$shopSubs):?><div class="subcat-tabs" role="navigation" aria-label="Quick category filters"><?php if($shopRootCat&&$shopSubs):?><a class="subcat-tab <?=$effectiveCat===(int)$shopRootCat['id']?'is-active':''?>" href="<?=e('/?'.http_build_query(['page'=>'shop','category'=>(int)$shopRootCat['id'],'q'=>implode(' ',$smart['remaining_tokens']),'sort'=>$sort]))?>">All <?=e($shopRootCat['name'])?></a><?php foreach($shopSubs as $sc):?><a class="subcat-tab <?=$effectiveCat===(int)$sc['id']?'is-active':''?>" href="<?=e('/?'.http_build_query(['page'=>'shop','category'=>(int)$sc['id'],'q'=>implode(' ',$smart['remaining_tokens']),'sort'=>$sort]))?>"><?=e($sc['name'])?></a><?php endforeach;?><?php endif;?><?php if($autoCat):?><a class="subcat-tab" href="/?page=shop">Clear filter &times;</a><?php endif;?></div><?php endif;?>
  <?php if(!$ps):?><div class="empty">No products found.<?php if($didYouMean):?> Try searching for <a class="textlink" href="<?=e('/?'.http_build_query(['page'=>'shop','q'=>$didYouMean]))?>"><?=e($didYouMean)?></a>.<?php endif;?></div><?php else:?><div class="products"><?php foreach($ps as $x)productCard($x);?></div><?php endif;?><div class="pager"><?php $base='/?'.http_build_query($shopFilterQuery);if($pg>1):?><a class="btn light" href="<?=e($base.'&pg='.($pg-1))?>">Previous</a><?php endif;if($more):?><a class="btn light" href="<?=e($base.'&pg='.($pg+1))?>">Next</a><?php endif;?></div><?php break;
 case 'product':
  if(!$p):?><h1>Product unavailable</h1><a class="btn" href="/?page=shop">Back to shop</a><?php break;endif;
