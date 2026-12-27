@@ -187,7 +187,6 @@ head($headTitle);
    </a>
    <?php if($subs):?>
    <div class="cat-tile-foot">
-    <span class="cat-sub-label">Subcategories</span>
     <?php foreach($subs as $sc):?>
     <a class="cat-sub-pill" href="<?=e(categoryUrl($sc))?>"><?=e($sc['name'])?></a>
     <?php endforeach;?>
