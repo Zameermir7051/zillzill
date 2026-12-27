@@ -1,6 +1,6 @@
 <?php
 function head(string $title,bool $admin=false): void {global $config;$u=$admin?meAdmin():me();$n=$u?unread((int)$u['id']):0;$topCats=$admin?[]:topCategories();
-?><!doctype html><html lang="en-IN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title><?=e($title)?> | ZillZill Clothes</title><link rel="icon" type="image/svg+xml" href="/assets/favicon.svg?v=2"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/live.css?v=nav2"><script defer src="/live.js?v=nav2"></script></head><body class="<?=$admin?'admin-body':''?>"><a class="skip" href="#main">Skip to content</a>
+?><!doctype html><html lang="en-IN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title><?=e($title)?> | ZillZill Clothes</title><link rel="icon" type="image/svg+xml" href="/assets/favicon.svg?v=2"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/live.css?v=nav3"><script defer src="/live.js?v=nav3"></script></head><body class="<?=$admin?'admin-body':''?>"><a class="skip" href="#main">Skip to content</a>
 <?php if($admin): ?><header class="admin-header"><a class="logo brand-logo admin-brand-logo" href="/admin/index.php" aria-label="ZillZill Clothes Management"><img class="brand-logo-img" src="/assets/logo.svg?v=2" alt="ZillZill Clothes" width="58" height="48"><span class="admin-brand-tag">Management</span></a><div class="admin-head-links"><a href="/">View store</a><?php if($u&&$u['role']==='admin'):?><a href="/admin/index.php?page=notifications">Notifications <span class="live-badge" data-notify-count data-notify-scope="admin" <?=$n?'':'hidden'?>><?=$n?></span></a><form method="post" action="/admin/index.php"><?=csrf()?><input type="hidden" name="action" value="admin_logout"><button class="linkbutton">Sign out</button></form><?php endif;?></div></header>
 <?php else: ?>
 <div class="topbar">ZILLZILL CLOTHES · INDIA</div>
@@ -21,12 +21,13 @@ function head(string $title,bool $admin=false): void {global $config;$u=$admin?m
    <?php if($u):?><form class="nav-signout-form" method="post" action="/"><?=csrf()?><input type="hidden" name="action" value="logout"><button type="submit" class="nav-signout-btn">Sign out</button></form><?php endif;?>
   </nav>
   <div class="tools live-tools">
-   <?php if($u):?>
+   <button type="button" class="nav-action" data-search-toggle aria-controls="nav-search-bar" aria-expanded="false" aria-label="Search products" title="Search">
+    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+   </button>
    <a class="nav-action" href="/?page=notifications" title="Notifications">
     <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M18 8a6 6 0 0 0-12 0c0 7-2.5 7.5-2.5 9h17c0-1.5-2.5-2-2.5-9M10 21h4"/></svg>
-    <span class="nav-sr">Notifications, unread:</span><span class="live-badge nav-count" data-notify-count <?=$n?'':'hidden'?>><?=$n?></span>
+    <span class="nav-sr">Notifications<?=$u?', unread:':''?></span><?php if($u):?><span class="live-badge nav-count" data-notify-count <?=$n?'':'hidden'?>><?=$n?></span><?php endif;?>
    </a>
-   <?php endif;?>
    <?php $bagCount=cartCount(); ?>
    <a class="nav-action" href="/?page=cart" title="Shopping bag">
     <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 8h14l1.5 13h-17L5 8Z"/><path d="M9 10V6a3 3 0 0 1 6 0v4"/></svg>
@@ -36,6 +37,14 @@ function head(string $title,bool $admin=false): void {global $config;$u=$admin?m
     <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
    </button>
   </div>
+ </div>
+ <div class="nav-search-bar" id="nav-search-bar" hidden>
+  <form class="wrap nav-search-form" method="get" action="/" role="search">
+   <input type="hidden" name="page" value="shop">
+   <input type="search" name="q" value="<?=e(substr(trim((string)($_GET['q']??'')),0,100))?>" placeholder="Search clothes, watches, footwear..." aria-label="Search products" autocomplete="off">
+   <button type="submit" class="btn nav-search-submit">Search</button>
+   <button type="button" class="nav-search-close" data-search-close aria-label="Close search"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  </form>
  </div>
 </header><?php endif;?>
 <?php }
