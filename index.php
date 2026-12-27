@@ -145,27 +145,130 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
 }
 
 $page=(string)($_GET['page']??'home');$u=me();$private=['account','edit-profile','change-password','addresses','wishlist','notifications','order','checkout','tickets'];if(in_array($page,$private,true)&&!$u)redir('/?page=login');
-$names=['home'=>'Style, made effortless','shop'=>'Shop','product'=>'Product','cart'=>'Shopping bag','checkout'=>'Checkout','login'=>'Sign in','register'=>'Create account','forgot'=>'Reset password','reset'=>'Set new password','account'=>'My account','edit-profile'=>'Edit profile','change-password'=>'Change password','addresses'=>'Saved addresses','wishlist'=>'Wishlist','notifications'=>'Notifications','order'=>'Order details','about'=>'Our story','contact'=>'Contact & support','ticket'=>'Track support ticket','tickets'=>'Support tickets','policy'=>'Shipping & returns','privacy'=>'Privacy'];
+$names=['home'=>'Shop by category','shop'=>'Shop','category'=>'Category','product'=>'Product','cart'=>'Shopping bag','checkout'=>'Checkout','login'=>'Sign in','register'=>'Create account','forgot'=>'Reset password','reset'=>'Set new password','account'=>'My account','edit-profile'=>'Edit profile','change-password'=>'Change password','addresses'=>'Saved addresses','wishlist'=>'Wishlist','notifications'=>'Notifications','order'=>'Order details','about'=>'Our story','contact'=>'Contact & support','ticket'=>'Track support ticket','tickets'=>'Support tickets','policy'=>'Shipping & returns','privacy'=>'Privacy'];
 if(!isset($names[$page])){http_response_code(404);$page='notfound';}
-$p=null;if($page==='product'){$p=product(max(0,(int)($_GET['id']??0)));if(!$p)http_response_code(404);}
-head($p?$p['name']:($names[$page]??'Not found'));
+$p=null;$activeCat=null;$parentCat=null;
+if($page==='product'){$p=product(max(0,(int)($_GET['id']??0)));if(!$p)http_response_code(404);}
+if($page==='category'){
+ $catSlug=trim((string)($_GET['slug']??''));
+ $activeCat=$catSlug!==''?findCategoryBySlug($catSlug):findCategoryById(max(0,(int)($_GET['id']??0)));
+ if(!$activeCat){http_response_code(404);}
+ elseif(!empty($activeCat['parent_id'])){$parentCat=findCategoryById((int)$activeCat['parent_id']);}
+}
+$headTitle=$names[$page]??'Not found';
+if($p){$headTitle=$p['name'];}
+elseif($activeCat){$headTitle=$parentCat?$parentCat['name'].' — '.$activeCat['name']:$activeCat['name'];}
+head($headTitle);
 ?>
 <main id="main">
 <?php if($page==='home'):?>
 <?php if(isset($_SESSION['flash'])):?><div class="wrap"><?php showFlash();?></div><?php endif;?>
-<section class="hero"><div class="hero-text"><div class="eyebrow">The everyday collection</div><h1>Style, made<br>effortless.</h1><p>Elevated essentials for wherever life takes you. Discover timeless silhouettes and everyday pieces.</p><a class="btn" href="/?page=shop">Shop the collection</a></div><img src="/assets/hero.webp" alt="Two models in contemporary fashion"></section>
+<?php $homeCats=topCategories(); ?>
+<section class="section wrap home-categories">
+ <div class="section-head">
+  <div>
+   <div class="eyebrow">Shop by category</div>
+   <h1>Explore the collection</h1>
+  </div>
+  <a class="textlink" href="/?page=shop">View all</a>
+ </div>
+ <div class="cat-showcase-grid">
+  <?php foreach($homeCats as $hc):
+   $subs=subCategories((int)$hc['id']);
+   $cover=$hc['image']!==''?$hc['image']:'/assets/p8.webp';
+  ?>
+  <article class="cat-tile">
+   <a class="cat-tile-media" href="<?=e(categoryUrl($hc))?>">
+    <img src="<?=e($cover)?>" alt="<?=e($hc['name'])?>">
+    <div class="cat-tile-overlay">
+     <span class="cat-tile-title"><?=e($hc['name'])?></span>
+     <span class="cat-tile-arrow">Shop &rarr;</span>
+    </div>
+   </a>
+   <?php if($subs):?>
+   <div class="cat-tile-foot">
+    <span class="cat-sub-label">Subcategories</span>
+    <?php foreach($subs as $sc):?>
+    <a class="cat-sub-pill" href="<?=e(categoryUrl($sc))?>"><?=e($sc['name'])?></a>
+    <?php endforeach;?>
+   </div>
+   <?php endif;?>
+  </article>
+  <?php endforeach;?>
+ </div>
+</section>
 <section class="section wrap"><div class="section-head"><h2>Shop the collection</h2><a class="textlink" href="/?page=shop">View all</a></div><?php $ps=all('SELECT p.* FROM products p JOIN categories c ON c.id=p.category_id WHERE p.active=1 AND c.active=1 ORDER BY p.created_at DESC,p.id DESC LIMIT 8');if(!$ps):?><div class="empty">Our collection is being prepared. Check back soon.</div><?php else:?><div class="products"><?php foreach($ps as $x)productCard($x);?></div><?php endif;?></section>
 <?php else: ?><div class="wrap section live-main"><?php showFlash();
 switch($page):
+case 'category':
+ if(!$activeCat):?><h1>Category not found</h1><p>The category you are looking for is unavailable.</p><a class="btn" href="/">Back home</a><?php break;endif;
+ $rootCat=$parentCat?:$activeCat;
+ $siblingSubs=subCategories((int)$rootCat['id']);
+ $catIds=$parentCat?[(int)$activeCat['id']]:categoryTreeIds((int)$activeCat['id']);
+ $placeholders=implode(',',array_fill(0,count($catIds),'?'));
+ $search=substr(trim((string)($_GET['q']??'')),0,100);
+ $args=$catIds;
+ $sql="SELECT p.* FROM products p JOIN categories c ON c.id=p.category_id WHERE p.active=1 AND c.active=1 AND p.category_id IN ({$placeholders})";
+ if($search!==''){$sql.=' AND (p.name LIKE ? OR p.description LIKE ? OR p.sku LIKE ?)';$args=array_merge($args,array_fill(0,3,'%'.$search.'%'));}
+ $pg=max(1,min(1000,(int)($_GET['pg']??1)));$offset=($pg-1)*24;
+ $sort=(string)($_GET['sort']??'new');
+ $order=['new'=>'p.id DESC','low'=>'p.price_paise ASC,p.id','high'=>'p.price_paise DESC,p.id','name'=>'p.name ASC,p.id'][$sort]??'p.id DESC';
+ $ps=all($sql.' ORDER BY '.$order.' LIMIT 25 OFFSET '.$offset,$args);
+ $more=count($ps)>24;$ps=array_slice($ps,0,24);
+ $totalCount=(int)scalar("SELECT COUNT(*) FROM products p JOIN categories c ON c.id=p.category_id WHERE p.active=1 AND c.active=1 AND p.category_id IN ({$placeholders})",$catIds);
+ ?>
+ <nav class="cat-breadcrumb" aria-label="Breadcrumb">
+  <a href="/">Home</a><span>/</span>
+  <?php if($parentCat):?>
+   <a href="<?=e(categoryUrl($parentCat))?>"><?=e($parentCat['name'])?></a><span>/</span>
+   <span><?=e($activeCat['name'])?></span>
+  <?php else:?>
+   <span><?=e($activeCat['name'])?></span>
+  <?php endif;?>
+ </nav>
+ <div class="cat-header">
+  <div class="eyebrow"><?=$parentCat?e($parentCat['name']).' collection':'Category'?></div>
+  <h1><?=$parentCat?e($parentCat['name'].' · '.$activeCat['name']):e($activeCat['name'])?></h1>
+  <p class="cat-subtitle"><?=$totalCount?> <?=$totalCount===1?'item':'items'?> available</p>
+ </div>
+ <?php if($siblingSubs):?>
+ <div class="subcat-tabs" role="navigation" aria-label="<?=e($rootCat['name'])?> subcategories">
+  <a class="subcat-tab <?=!$parentCat?'is-active':''?>" href="<?=e(categoryUrl($rootCat))?>">All <?=e($rootCat['name'])?></a>
+  <?php foreach($siblingSubs as $sc):?>
+  <a class="subcat-tab <?=(int)$sc['id']===(int)$activeCat['id']?'is-active':''?>" href="<?=e(categoryUrl($sc))?>"><?=e($sc['name'])?></a>
+  <?php endforeach;?>
+ </div>
+ <?php endif;?>
+ <form class="filterbar" method="get" action="/">
+  <input type="hidden" name="page" value="category">
+  <input type="hidden" name="slug" value="<?=e((string)$activeCat['slug'])?>">
+  <label>Search in <?=e($activeCat['name'])?><input type="search" name="q" value="<?=e($search)?>" placeholder="Name or keyword"></label>
+  <label>Sort<select name="sort"><?php foreach(['new'=>'Newest','low'=>'Price: low to high','high'=>'Price: high to low','name'=>'Name'] as $key=>$label):?><option value="<?=$key?>" <?=$key===$sort?'selected':''?>><?=$label?></option><?php endforeach;?></select></label>
+  <button class="btn">Apply</button>
+ </form>
+ <?php if(!$ps):?><div class="empty">No products found in this category yet.</div><?php else:?><div class="products"><?php foreach($ps as $x)productCard($x);?></div><?php endif;?>
+ <div class="pager"><?php $base='/?'.http_build_query(['page'=>'category','slug'=>$activeCat['slug'],'q'=>$search,'sort'=>$sort]);if($pg>1):?><a class="btn light" href="<?=e($base.'&pg='.($pg-1))?>">Previous</a><?php endif;if($more):?><a class="btn light" href="<?=e($base.'&pg='.($pg+1))?>">Next</a><?php endif;?></div>
+ <?php break;
 case 'shop':
  $category=max(0,(int)($_GET['category']??0));$search=substr(trim((string)($_GET['q']??'')),0,100);$args=[];$sql='SELECT p.* FROM products p JOIN categories c ON c.id=p.category_id WHERE p.active=1 AND c.active=1';
- if($category){$sql.=' AND p.category_id=?';$args[]=$category;}if($search!==''){$sql.=' AND (p.name LIKE ? OR p.description LIKE ? OR p.sku LIKE ?)';$args=array_merge($args,array_fill(0,3,'%'.$search.'%'));}
+ if($category){$cIds=categoryTreeIds($category);$ph=implode(',',array_fill(0,count($cIds),'?'));$sql.=" AND p.category_id IN ({$ph})";$args=array_merge($args,$cIds);}
+ if($search!==''){$sql.=' AND (p.name LIKE ? OR p.description LIKE ? OR p.sku LIKE ?)';$args=array_merge($args,array_fill(0,3,'%'.$search.'%'));}
  $pg=max(1,min(1000,(int)($_GET['pg']??1)));$offset=($pg-1)*24;
  $sort=(string)($_GET['sort']??'new');$order=['new'=>'p.id DESC','low'=>'p.price_paise ASC,p.id','high'=>'p.price_paise DESC,p.id','name'=>'p.name ASC,p.id'][$sort]??'p.id DESC';$ps=all($sql.' ORDER BY '.$order.' LIMIT 25 OFFSET '.$offset,$args);$more=count($ps)>24;$ps=array_slice($ps,0,24);?>
- <h1>Shop the collection</h1><form class="filterbar" method="get"><input type="hidden" name="page" value="shop"><label>Search<input type="search" name="q" value="<?=e($search)?>" placeholder="Name or keyword"></label><label>Category<select name="category"><option value="0">All categories</option><?php foreach(all('SELECT * FROM categories WHERE active=1 ORDER BY name') as $c):?><option value="<?=$c['id']?>" <?=$category==(int)$c['id']?'selected':''?>><?=e($c['name'])?></option><?php endforeach;?></select></label><label>Sort<select name="sort"><?php foreach(['new'=>'Newest','low'=>'Price: low to high','high'=>'Price: high to low','name'=>'Name'] as $key=>$label):?><option value="<?=$key?>" <?=$key===$sort?'selected':''?>><?=$label?></option><?php endforeach;?></select></label><button class="btn">Apply filters</button></form>
+ <h1>Shop the collection</h1><form class="filterbar" method="get"><input type="hidden" name="page" value="shop"><label>Search<input type="search" name="q" value="<?=e($search)?>" placeholder="Name or keyword"></label><label>Category<select name="category"><option value="0">All categories</option><?php foreach(allCategoriesHierarchical() as $c):?><option value="<?=$c['id']?>" <?=$category==(int)$c['id']?'selected':''?>><?=e($c['display_name'])?></option><?php endforeach;?></select></label><label>Sort<select name="sort"><?php foreach(['new'=>'Newest','low'=>'Price: low to high','high'=>'Price: high to low','name'=>'Name'] as $key=>$label):?><option value="<?=$key?>" <?=$key===$sort?'selected':''?>><?=$label?></option><?php endforeach;?></select></label><button class="btn">Apply filters</button></form>
  <?php if(!$ps):?><div class="empty">No products found.</div><?php else:?><div class="products"><?php foreach($ps as $x)productCard($x);?></div><?php endif;?><div class="pager"><?php $base='/?'.http_build_query(['page'=>'shop','category'=>$category,'q'=>$search,'sort'=>$sort]);if($pg>1):?><a class="btn light" href="<?=e($base.'&pg='.($pg-1))?>">Previous</a><?php endif;if($more):?><a class="btn light" href="<?=e($base.'&pg='.($pg+1))?>">Next</a><?php endif;?></div><?php break;
 case 'product':
- if(!$p):?><h1>Product unavailable</h1><a class="btn" href="/?page=shop">Back to shop</a><?php break;endif;?>
+ if(!$p):?><h1>Product unavailable</h1><a class="btn" href="/?page=shop">Back to shop</a><?php break;endif;
+ $pCat=findCategoryById((int)$p['category_id']);
+ $pParent=$pCat&&!empty($pCat['parent_id'])?findCategoryById((int)$pCat['parent_id']):null;?>
+ <?php if($pCat):?>
+ <nav class="cat-breadcrumb" aria-label="Breadcrumb">
+  <a href="/">Home</a><span>/</span>
+  <?php if($pParent):?><a href="<?=e(categoryUrl($pParent))?>"><?=e($pParent['name'])?></a><span>/</span><?php endif;?>
+  <a href="<?=e(categoryUrl($pCat))?>"><?=e($pCat['name'])?></a><span>/</span>
+  <span><?=e($p['name'])?></span>
+ </nav>
+ <?php endif;?>
  <div class="product-live"><div><img class="detail-img" src="<?=e($p['image'])?>" alt="<?=e($p['name'])?>"></div><div><div class="eyebrow"><?=e($p['sku'])?></div><h1><?=e($p['name'])?></h1><p class="price"><?=money($p['price_paise'])?> <?php if($p['compare_paise']>$p['price_paise']):?><del><?=money($p['compare_paise'])?></del><?php endif;?></p><p><?=nl2br(e($p['description']))?></p><p>Colour: <?=e($p['color'])?></p><p><?= $p['stock']?'In stock':'Sold out' ?></p><form method="post" class="formbox"><?php action('add')?><input type="hidden" name="id" value="<?=$p['id']?>"><label>Size<select name="size" required><?php foreach(sizes($p) as $sz):?><option><?=e($sz)?></option><?php endforeach;?></select></label><label>Quantity<input type="number" name="qty" value="1" min="1" max="<?=max(1,min(20,(int)$p['stock']))?>" required></label><button class="btn" <?=$p['stock']?'':'disabled'?>>Add to bag</button></form><form method="post" class="inline-form"><?php action('wish')?><input type="hidden" name="id" value="<?=$p['id']?>"><button class="btn light"><?=($u&&one('SELECT product_id FROM wishlist WHERE user_id=? AND product_id=?',[$u['id'],$p['id']]))?'Remove from wishlist':'Save to wishlist'?></button></form></div></div><?php break;
 case 'cart':
  $rows=cartRows();$total=totalRows($rows);$valid=$rows&&!in_array(false,array_column($rows,'valid'),true);?>
@@ -297,7 +400,7 @@ case 'ticket':
    <aside class="summary">
     <h2>Ticket details</h2>
     <p><strong>Ticket:</strong> <?=e($t['ticket_number'])?></p>
-    <p><strong>Status:</strong> <?=e(supportStatusLabel($t['status']))?></p>
+    <p><strong>Status:</strong> <span class="ticket-status status-<?=e($t['status'])?>"><?=e(supportStatusLabel($t['status']))?></span></p>
     <p><strong>Name:</strong> <?=e($t['name'])?></p>
     <p><strong>Email:</strong> <?=e($t['email'])?></p>
     <?php if($t['order_number']):?><p><strong>Order:</strong> <?=e($t['order_number'])?></p><?php endif;?>

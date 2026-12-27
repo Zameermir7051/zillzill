@@ -1,0 +1,209 @@
+<?php
+function catalogSlugify(string $text): string {
+ $s=strtolower(trim($text));
+ $s=preg_replace('/[^a-z0-9]+/','-',$s)??'';
+ $s=trim($s,'-');
+ return $s!==''?$s:'category';
+}
+
+function catalogUniqueSlug(string $name,?int $parentId=null,int $excludeId=0): string {
+ $base=catalogSlugify($name);
+ if($parentId){
+  $pSlug=scalar('SELECT slug FROM categories WHERE id=?',[$parentId]);
+  if(is_string($pSlug)&&$pSlug!=='')$base=catalogSlugify($pSlug.'-'.$name);
+ }
+ $slug=$base;$i=2;
+ while(true){
+  $row=$excludeId
+   ?one('SELECT id FROM categories WHERE slug=? AND id<>? LIMIT 1',[$slug,$excludeId])
+   :one('SELECT id FROM categories WHERE slug=? LIMIT 1',[$slug]);
+  if(!$row)return $slug;
+  $slug=$base.'-'.$i;$i++;
+ }
+}
+
+function ensureCatalogSchema(): void {
+ static $ready=false;
+ if($ready)return;
+ $ready=true;
+ global $db;
+ try {
+  $cols=[];
+  foreach(all('SHOW COLUMNS FROM categories') as $col)$cols[$col['Field']]=true;
+  if(empty($cols['parent_id']))$db->exec('ALTER TABLE categories ADD COLUMN parent_id INT UNSIGNED NULL DEFAULT NULL AFTER id');
+  if(empty($cols['slug']))$db->exec('ALTER TABLE categories ADD COLUMN slug VARCHAR(120) NULL DEFAULT NULL AFTER name');
+  if(empty($cols['image']))$db->exec("ALTER TABLE categories ADD COLUMN image VARCHAR(255) NOT NULL DEFAULT '' AFTER slug");
+  if(empty($cols['sort_order']))$db->exec('ALTER TABLE categories ADD COLUMN sort_order INT NOT NULL DEFAULT 0 AFTER image');
+
+  // Drop legacy single-column UNIQUE index on categories.name so subcategories (e.g. Men/Women under Watches, Footwear, Accessories) can share names.
+  $indexes=[];
+  foreach(all('SHOW INDEX FROM categories') as $idx){
+   $k=$idx['Key_name'];
+   if(!isset($indexes[$k]))$indexes[$k]=['non_unique'=>(int)$idx['Non_unique'],'cols'=>[]];
+   $indexes[$k]['cols'][]=$idx['Column_name'];
+  }
+  foreach($indexes as $k=>$info){
+   if($k!=='PRIMARY'&&$info['non_unique']===0&&count($info['cols'])===1&&$info['cols'][0]==='name'){
+    $safeKey=str_replace('`','``',$k);
+    $db->exec("ALTER TABLE categories DROP INDEX `{$safeKey}`");
+   }
+  }
+  if(!isset($indexes['idx_categories_parent']))$db->exec('ALTER TABLE categories ADD INDEX idx_categories_parent (parent_id, sort_order)');
+  if(!isset($indexes['idx_categories_slug']))$db->exec('ALTER TABLE categories ADD INDEX idx_categories_slug (slug)');
+
+  // Ensure every existing category has a slug
+  foreach(all("SELECT id,name,parent_id FROM categories WHERE slug IS NULL OR slug='' ORDER BY id ASC") as $row){
+   $slug=catalogUniqueSlug((string)$row['name'],$row['parent_id']?(int)$row['parent_id']:null,(int)$row['id']);
+   q('UPDATE categories SET slug=? WHERE id=?',[$slug,(int)$row['id']]);
+  }
+
+  // One-time idempotent seed of the requested categories, subcategories, and demo products
+  if(setting('catalog_categories_v1')!=='1'){
+   seedCatalogCategoriesAndDemo();
+   setSetting('catalog_categories_v1','1');
+  }
+ } catch(Throwable $e) {
+  error_log('ZillZill catalog schema check failed: '.$e->getMessage());
+ }
+}
+
+function catalogUpsertCategory(string $name,string $slug,?int $parentId,string $image,int $sortOrder): int {
+ global $db;
+ $existing=one('SELECT * FROM categories WHERE slug=? LIMIT 1',[$slug]);
+ if(!$existing){
+  if($parentId===null){
+   $existing=one('SELECT * FROM categories WHERE parent_id IS NULL AND LOWER(name)=LOWER(?) LIMIT 1',[$name]);
+  }else{
+   $existing=one('SELECT * FROM categories WHERE parent_id=? AND LOWER(name)=LOWER(?) LIMIT 1',[$parentId,$name]);
+  }
+ }
+ if($existing){
+  $id=(int)$existing['id'];
+  $img=$existing['image']!==''?$existing['image']:$image;
+  q('UPDATE categories SET name=?,slug=?,parent_id=?,image=?,sort_order=?,active=1 WHERE id=?',[$name,$slug,$parentId,$img,$sortOrder,$id]);
+  return $id;
+ }
+ q('INSERT INTO categories(parent_id,name,slug,image,sort_order,active) VALUES (?,?,?,?,?,1)',[$parentId,$name,$slug,$image,$sortOrder]);
+ return (int)$db->lastInsertId();
+}
+
+function catalogSeedProduct(int $catId,string $sku,string $name,string $desc,string $color,string $image,string $sizes,int $pricePaise,int $comparePaise,int $stock): void {
+ if(one('SELECT id FROM products WHERE sku=? LIMIT 1',[$sku]))return;
+ q('INSERT INTO products(category_id,sku,name,description,color,image,sizes,price_paise,compare_paise,stock,active) VALUES (?,?,?,?,?,?,?,?,?,?,1)',[
+  $catId,$sku,$name,$desc,$color,$image,$sizes,$pricePaise,$comparePaise,$stock
+ ]);
+}
+
+function seedCatalogCategoriesAndDemo(): void {
+ $menId=catalogUpsertCategory('Men','men',null,'/assets/p8.webp',1);
+ $womenId=catalogUpsertCategory('Women','women',null,'/assets/story.webp',2);
+ $watchesId=catalogUpsertCategory('Watches','watches',null,'/assets/p13.webp',3);
+ $footwearId=catalogUpsertCategory('Footwear','footwear',null,'/assets/footwear-men-loafer.svg',4);
+ $accessoriesId=catalogUpsertCategory('Accessories','accessories',null,'/assets/p15.webp',5);
+ $jewelleryId=catalogUpsertCategory('Jewellery','jewellery',null,'/assets/jewellery-pendant.svg',6);
+
+ $watchesMenId=catalogUpsertCategory('Men','watches-men',$watchesId,'/assets/p13.webp',1);
+ $watchesWomenId=catalogUpsertCategory('Women','watches-women',$watchesId,'/assets/watch-women-gold.svg',2);
+
+ $footwearMenId=catalogUpsertCategory('Men','footwear-men',$footwearId,'/assets/footwear-men-loafer.svg',1);
+ $footwearWomenId=catalogUpsertCategory('Women','footwear-women',$footwearId,'/assets/footwear-women-mule.svg',2);
+
+ $accMenId=catalogUpsertCategory('Men','accessories-men',$accessoriesId,'/assets/acc-men-leather.svg',1);
+ $accWomenId=catalogUpsertCategory('Women','accessories-women',$accessoriesId,'/assets/acc-women-sunglasses.svg',2);
+
+ // Men demo items
+ catalogSeedProduct($menId,'ZZ-MEN-101','Solstice Linen Shirt','Breathable pure-linen button-down cut in a relaxed tailored silhouette for warm days and effortless layering.','Natural Cream','/assets/p3.webp','S,M,L,XL',179900,229900,18);
+ catalogSeedProduct($menId,'ZZ-MEN-102','Monolith Heavyweight Tee','Combed 260 GSM cotton jersey with a structured neckline and clean drop-shoulder drape.','Pitch Black','/assets/p2.webp','S,M,L,XL',99900,129900,24);
+ catalogSeedProduct($menId,'ZZ-MEN-103','Field Utility Cargo Trouser','Mid-rise relaxed cargo trousers in washed cotton twill with bellowed side pockets.','Olive','/assets/p6.webp','30,32,34,36',219900,269900,14);
+
+ // Women demo items
+ catalogSeedProduct($womenId,'ZZ-WMN-101','Atelier Pleated Wide Trouser','High-waisted double-pleated wide-leg trousers tailored from fluid suiting fabric.','Warm Sand','/assets/p4.webp','XS,S,M,L',219900,269900,16);
+ catalogSeedProduct($womenId,'ZZ-WMN-102','Cloud Ribbed Everyday Tee','Soft stretch-cotton micro-rib tee with a flattering crew neck and refined sleeve length.','Ivory','/assets/p7.webp','XS,S,M,L',89900,119900,22);
+ catalogSeedProduct($womenId,'ZZ-WMN-103','Linen Tailored Blazer','Single-breasted relaxed linen-blend blazer with soft structured shoulders and tonal lining.','Oat Cream','/assets/story.webp','XS,S,M,L',329900,399900,12);
+
+ // Watches — Men demo items
+ catalogSeedProduct($watchesMenId,'ZZ-WCH-M01','Obsidian Minimalist Watch','40mm matte-black stainless steel case with mineral crystal, baton indices and Italian leather strap.','Matte Black','/assets/p13.webp','One size',249900,319900,15);
+ catalogSeedProduct($watchesMenId,'ZZ-WCH-M02','Meridian Steel Dress Watch','Brushed 316L stainless steel bracelet watch featuring a clean silver sunray dial and quartz movement.','Brushed Silver','/assets/p12.webp','One size',279900,349900,12);
+
+ // Watches — Women demo items
+ catalogSeedProduct($watchesWomenId,'ZZ-WCH-W01','Aurelia Mesh Dress Watch','Slim 32mm champagne-gold case paired with a luminous mother-of-pearl dial and fine Milanese mesh strap.','Champagne Gold','/assets/watch-women-gold.svg','One size',289900,359900,16);
+ catalogSeedProduct($watchesWomenId,'ZZ-WCH-W02','Lumina Slim Steel Watch','Understated 34mm polished steel timepiece with a minimalist pearl-white dial and tapered link bracelet.','Pearl Silver','/assets/p12.webp','One size',259900,329900,14);
+
+ // Footwear — Men demo items
+ catalogSeedProduct($footwearMenId,'ZZ-FTW-M01','Siena Suede Penny Loafer','Hand-stitched calf suede penny loafers with a cushioned leather footbed and stacked welt sole.','Warm Tan','/assets/footwear-men-loafer.svg','UK 7,UK 8,UK 9,UK 10',349900,429900,14);
+ catalogSeedProduct($footwearMenId,'ZZ-FTW-M02','Court Low Leather Sneaker','Minimalist full-grain leather low-top sneakers with tonal suede trim and durable rubber cupsole.','Off-White','/assets/footwear-men-sneaker.svg','UK 7,UK 8,UK 9,UK 10,UK 11',299900,379900,18);
+
+ // Footwear — Women demo items
+ catalogSeedProduct($footwearWomenId,'ZZ-FTW-W01','Vela Pointed Leather Mule','Sculpted pointed-toe slip-on mules in supple ivory leather set on a comfortable 45mm kitten heel.','Ivory','/assets/footwear-women-mule.svg','UK 4,UK 5,UK 6,UK 7',279900,349900,16);
+ catalogSeedProduct($footwearWomenId,'ZZ-FTW-W02','Alba Suede Everyday Loafer','Soft unlined suede slip-on loafers crafted for all-day comfort and effortless smart-casual styling.','Sand Tan','/assets/footwear-men-loafer.svg','UK 4,UK 5,UK 6,UK 7',289900,359900,12);
+
+ // Accessories — Men demo items
+ catalogSeedProduct($accMenId,'ZZ-ACC-M01','Heritage Leather Belt & Cardholder Set','Full-grain espresso leather belt with brushed brass buckle paired with a slim 5-slot cardholder.','Espresso Brown','/assets/acc-men-leather.svg','One size',169900,219900,20);
+ catalogSeedProduct($accMenId,'ZZ-ACC-M02','Sandstone Twill Everyday Cap','Six-panel washed cotton twill cap with curved brim and adjustable metal slide closure.','Warm Beige','/assets/p14.webp','Adjustable',64900,89900,25);
+
+ // Accessories — Women demo items
+ catalogSeedProduct($accWomenId,'ZZ-ACC-W01','Riviera Tortoise Sunglasses & Silk Scarf','UV400 warm tortoiseshell acetate frames paired with a lustrous ivory mulberry-silk neck scarf.','Tortoiseshell / Ivory','/assets/acc-women-sunglasses.svg','One size',189900,249900,18);
+ catalogSeedProduct($accWomenId,'ZZ-ACC-W02','Atelier Heavy Canvas Tote','Structured 16 oz cotton canvas carryall with reinforced top handles and interior slip pocket.','Espresso Brown','/assets/p15.webp','One size',119900,149900,20);
+
+ // Jewellery demo items
+ catalogSeedProduct($jewelleryId,'ZZ-JWL-101','Aurelia Coin Pendant Necklace','18k gold-plated sterling silver medallion pendant suspended on a delicate adjustable cable chain.','18k Gold','/assets/jewellery-pendant.svg','One size',149900,189900,20);
+ catalogSeedProduct($jewelleryId,'ZZ-JWL-102','Sculpted Twist Hoops & Cuff Set','Architectural brushed-gold twisted hoop earrings paired with a matching lightweight open cuff bracelet.','Brushed Gold','/assets/jewellery-hoops-cuff.svg','One size',179900,229900,18);
+}
+
+function topCategories(bool $onlyActive=true): array {
+ ensureCatalogSchema();
+ $where=$onlyActive?'parent_id IS NULL AND active=1':'parent_id IS NULL';
+ return all("SELECT * FROM categories WHERE {$where} ORDER BY sort_order ASC, id ASC");
+}
+
+function subCategories(int $parentId,bool $onlyActive=true): array {
+ ensureCatalogSchema();
+ $where=$onlyActive?'parent_id=? AND active=1':'parent_id=?';
+ return all("SELECT * FROM categories WHERE {$where} ORDER BY sort_order ASC, id ASC",[$parentId]);
+}
+
+function allCategoriesHierarchical(bool $onlyActive=true): array {
+ ensureCatalogSchema();
+ $tops=topCategories($onlyActive);
+ $out=[];
+ foreach($tops as $t){
+  $t['display_name']=$t['name'];
+  $t['is_sub']=false;
+  $out[]=$t;
+  foreach(subCategories((int)$t['id'],$onlyActive) as $sub){
+   $sub['display_name']=$t['name'].' — '.$sub['name'];
+   $sub['parent_name']=$t['name'];
+   $sub['is_sub']=true;
+   $out[]=$sub;
+  }
+ }
+ return $out;
+}
+
+function findCategoryBySlug(string $slug): ?array {
+ ensureCatalogSchema();
+ $slug=strtolower(trim($slug));
+ if($slug==='')return null;
+ return one('SELECT * FROM categories WHERE slug=? AND active=1 LIMIT 1',[$slug]);
+}
+
+function findCategoryById(int $id,bool $onlyActive=true): ?array {
+ ensureCatalogSchema();
+ if($id<=0)return null;
+ return one('SELECT * FROM categories WHERE id=?'.($onlyActive?' AND active=1':'').' LIMIT 1',[$id]);
+}
+
+function categoryTreeIds(int $catId): array {
+ ensureCatalogSchema();
+ $ids=[$catId];
+ foreach(all('SELECT id FROM categories WHERE parent_id=? AND active=1',[$catId]) as $c){
+  $ids[]=(int)$c['id'];
+ }
+ return $ids;
+}
+
+function categoryUrl(array $c): string {
+ $slug=(string)($c['slug']??'');
+ if($slug!=='')return '/?page=category&slug='.rawurlencode($slug);
+ return '/?page=shop&category='.(int)$c['id'];
+}

@@ -20,10 +20,32 @@ function adminAction(array $admin): void {
   if(one('SELECT id FROM order_items WHERE product_id=? LIMIT 1',[$id])){q('UPDATE products SET active=0,row_version=row_version+1 WHERE id=?',[$id]);flash('Product removed from the store; historical orders retained.');}else{q('DELETE FROM products WHERE id=?',[$id]);flash('Product deleted.');}
   $db->commit();redir($back);
  case 'category_save':
+  ensureCatalogSchema();
   $back='/admin/index.php?page=categories';$id=intValue('id',0,2147483647);$name=val('name',100);$on=isset($_POST['active'])?1:0;
-  if($id)q('UPDATE categories SET name=?,active=? WHERE id=?',[$name,$on,$id]);else q('INSERT INTO categories(name,active) VALUES (?,?)',[$name,$on]);flash('Category saved.');redir($back);
+  $parentRaw=(int)($_POST['parent_id']??0);
+  $parentId=$parentRaw>0?$parentRaw:null;
+  if($parentId!==null){
+   if($id&&$parentId===$id)throw new RuntimeException('A category cannot be its own parent.');
+   $parentRow=one('SELECT id,parent_id FROM categories WHERE id=?',[$parentId]);
+   if(!$parentRow||!empty($parentRow['parent_id']))throw new RuntimeException('Choose a top-level parent category.');
+  }
+  $slug=catalogUniqueSlug($name,$parentId,$id);
+  if($id){
+   q('UPDATE categories SET name=?,parent_id=?,slug=?,active=? WHERE id=?',[$name,$parentId,$slug,$on,$id]);
+  }else{
+   $nextOrder=(int)scalar('SELECT COALESCE(MAX(sort_order),0)+1 FROM categories WHERE '.($parentId===null?'parent_id IS NULL':'parent_id=?'),$parentId===null?[]:[$parentId]);
+   q("INSERT INTO categories(parent_id,name,slug,image,sort_order,active) VALUES (?,?,?,'',?,?)",[$parentId,$name,$slug,$nextOrder,$on]);
+  }
+  flash('Category saved.');redir($back);
  case 'category_remove':
-  $back='/admin/index.php?page=categories';$id=intValue('id',1,2147483647);if(one('SELECT id FROM products WHERE category_id=? LIMIT 1',[$id]))q('UPDATE categories SET active=0 WHERE id=?',[$id]);else q('DELETE FROM categories WHERE id=?',[$id]);flash('Category removed or hidden with its existing products.');redir($back);
+  ensureCatalogSchema();
+  $back='/admin/index.php?page=categories';$id=intValue('id',1,2147483647);
+  if(one('SELECT id FROM products WHERE category_id=? LIMIT 1',[$id])||one('SELECT id FROM categories WHERE parent_id=? LIMIT 1',[$id])){
+   q('UPDATE categories SET active=0 WHERE id=?',[$id]);
+  }else{
+   q('DELETE FROM categories WHERE id=?',[$id]);
+  }
+  flash('Category removed or hidden with its existing products.');redir($back);
  case 'user_save':
   $id=intValue('id',0,2147483647);$back='/admin/index.php?page=user&id='.$id;$name=val('name',120);$email=emailValue();$active=isset($_POST['active'])?1:0;$pass=(string)($_POST['password']??'');
   if($id){$u=one("SELECT * FROM users WHERE id=? AND role='customer'",[$id]);if(!$u)throw new RuntimeException('Only customer accounts are managed here.');
