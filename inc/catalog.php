@@ -251,3 +251,29 @@ function categoryUrl(array $c): string {
  if($slug!=='')return '/?page=category&slug='.rawurlencode($slug);
  return '/?page=shop&category='.(int)$c['id'];
 }
+
+function catalogSearchClause(string $search): array {
+ $raw=strtolower(trim($search));
+ if($raw==='')return ['',[]];
+ $tokens=preg_split('/\s+/',$raw)?:[];
+ $tokens=array_values(array_slice(array_filter($tokens,static fn($t)=>$t!==''),0,6));
+ if(!$tokens)return ['',[]];
+ $clauses=[];$args=[];
+ foreach($tokens as $tok){
+  $variants=[$tok];
+  if(strlen($tok)>4&&substr($tok,-2)==='es')$variants[]=substr($tok,0,-2);
+  if(strlen($tok)>3&&substr($tok,-1)==='s')$variants[]=substr($tok,0,-1);
+  if(in_array($tok,['tshirt','tshirts','t-shirt','t-shirts','tee','tees'],true)){
+   $variants=array_merge($variants,['t-shirt','tee']);
+  }
+  $variants=array_values(array_unique(array_filter($variants,static fn($v)=>$v!=='')));
+  $orParts=[];
+  foreach($variants as $v){
+   $like='%'.$v.'%';
+   $orParts[]="(p.name LIKE ? OR p.description LIKE ? OR p.color LIKE ? OR p.sku LIKE ? OR c.name LIKE ? OR c.slug LIKE ? OR COALESCE(pc.name,'') LIKE ?)";
+   $args=array_merge($args,array_fill(0,7,$like));
+  }
+  $clauses[]='('.implode(' OR ',$orParts).')';
+ }
+ return [' AND '.implode(' AND ',$clauses),$args];
+}

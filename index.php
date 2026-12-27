@@ -199,8 +199,8 @@ case 'category':
  $placeholders=implode(',',array_fill(0,count($catIds),'?'));
  $search=substr(trim((string)($_GET['q']??'')),0,100);
  $args=$catIds;
- $sql="SELECT p.* FROM products p JOIN categories c ON c.id=p.category_id WHERE p.active=1 AND c.active=1 AND p.category_id IN ({$placeholders})";
- if($search!==''){$sql.=' AND (p.name LIKE ? OR p.description LIKE ? OR p.sku LIKE ?)';$args=array_merge($args,array_fill(0,3,'%'.$search.'%'));}
+ $sql="SELECT p.* FROM products p JOIN categories c ON c.id=p.category_id LEFT JOIN categories pc ON pc.id=c.parent_id WHERE p.active=1 AND c.active=1 AND p.category_id IN ({$placeholders})";
+ if($search!==''){[$sClause,$sArgs]=catalogSearchClause($search);$sql.=$sClause;$args=array_merge($args,$sArgs);}
  $pg=max(1,min(1000,(int)($_GET['pg']??1)));$offset=($pg-1)*24;
  $sort=(string)($_GET['sort']??'new');
  $order=['new'=>'p.id DESC','low'=>'p.price_paise ASC,p.id','high'=>'p.price_paise DESC,p.id','name'=>'p.name ASC,p.id'][$sort]??'p.id DESC';
@@ -261,9 +261,9 @@ case 'category':
  <div class="pager"><?php $base='/?'.http_build_query(['page'=>'category','slug'=>$activeCat['slug'],'q'=>$search,'sort'=>$sort]);if($pg>1):?><a class="btn light" href="<?=e($base.'&pg='.($pg-1))?>">Previous</a><?php endif;if($more):?><a class="btn light" href="<?=e($base.'&pg='.($pg+1))?>">Next</a><?php endif;?></div>
  <?php break;
 case 'shop':
- $category=max(0,(int)($_GET['category']??0));$search=substr(trim((string)($_GET['q']??'')),0,100);$args=[];$sql='SELECT p.* FROM products p JOIN categories c ON c.id=p.category_id WHERE p.active=1 AND c.active=1';
+ $category=max(0,(int)($_GET['category']??0));$search=substr(trim((string)($_GET['q']??'')),0,100);$args=[];$sql='SELECT p.* FROM products p JOIN categories c ON c.id=p.category_id LEFT JOIN categories pc ON pc.id=c.parent_id WHERE p.active=1 AND c.active=1';
  if($category){$cIds=categoryTreeIds($category);$ph=implode(',',array_fill(0,count($cIds),'?'));$sql.=" AND p.category_id IN ({$ph})";$args=array_merge($args,$cIds);}
- if($search!==''){$sql.=' AND (p.name LIKE ? OR p.description LIKE ? OR p.sku LIKE ?)';$args=array_merge($args,array_fill(0,3,'%'.$search.'%'));}
+ if($search!==''){[$sClause,$sArgs]=catalogSearchClause($search);$sql.=$sClause;$args=array_merge($args,$sArgs);}
  $pg=max(1,min(1000,(int)($_GET['pg']??1)));$offset=($pg-1)*24;
  $sort=(string)($_GET['sort']??'new');$order=['new'=>'p.id DESC','low'=>'p.price_paise ASC,p.id','high'=>'p.price_paise DESC,p.id','name'=>'p.name ASC,p.id'][$sort]??'p.id DESC';$ps=all($sql.' ORDER BY '.$order.' LIMIT 25 OFFSET '.$offset,$args);$more=count($ps)>24;$ps=array_slice($ps,0,24);?>
  <h1>Shop the collection</h1><form class="filterbar" method="get"><input type="hidden" name="page" value="shop"><label>Search<input type="search" name="q" value="<?=e($search)?>" placeholder="Name or keyword"></label><label>Category<select name="category"><option value="0">All categories</option><?php foreach(allCategoriesHierarchical() as $c):?><option value="<?=$c['id']?>" <?=$category==(int)$c['id']?'selected':''?>><?=e($c['display_name'])?></option><?php endforeach;?></select></label><label>Sort<select name="sort"><?php foreach(['new'=>'Newest','low'=>'Price: low to high','high'=>'Price: high to low','name'=>'Name'] as $key=>$label):?><option value="<?=$key?>" <?=$key===$sort?'selected':''?>><?=$label?></option><?php endforeach;?></select></label><button class="btn">Apply filters</button></form>
