@@ -71,36 +71,72 @@ function handleStoreAction(): void {
  case 'add':
   $id=intValue('id',1,2147483647);$back='/?page=product&id='.$id;$p=product($id);if(!$p)throw new RuntimeException('Product unavailable.');
   $size=val('size',80);$qty=intValue('qty',1,20);if(!in_array($size,sizes($p),true))throw new RuntimeException('Choose a valid size.');
-  $items=cart();$key=$id.'|'.$size;$sum=$qty;foreach($items as $i)if((int)$i['id']===$id)$sum+=$i['qty'];if($sum>$p['stock']||$sum>20)throw new RuntimeException('Not enough available stock.');
-  $items[$key]=['id'=>$id,'size'=>$size,'qty'=>($items[$key]['qty']??0)+$qty];$_SESSION['cart']=$items;flash('Added to your bag.');redir('/?page=cart');
+  $sizeAvail=productSizeAvailable($p,$size);
+  if($sizeAvail<=0)throw new RuntimeException('Size '.$size.' is currently out of stock.');
+  $items=cart();$key=$id.'|'.$size;$existingKeyQty=(int)($items[$key]['qty']??0);
+  if($existingKeyQty+$qty>$sizeAvail)throw new RuntimeException('Only '.$sizeAvail.' left in size '.$size.'.');
+  $sum=$qty;foreach($items as $i)if((int)$i['id']===$id)$sum+=$i['qty'];if($sum>$p['stock']||$sum>20)throw new RuntimeException('Not enough available stock.');
+  $items[$key]=['id'=>$id,'size'=>$size,'qty'=>$existingKeyQty+$qty];$_SESSION['cart']=$items;
+  $ret=trim((string)($_POST['return_to']??''));
+  $dest=($ret!==''&&preg_match('#^/\?[A-Za-z0-9_=&%.\-\#]+$#',$ret))?$ret:'/?page=cart';
+  flash('Added '.$p['name'].' ('.$size.') to your bag.');redir($dest);
  case 'cart_update':
   $back='/?page=cart';$key=val('key',160);$items=cart();if(!isset($items[$key]))throw new RuntimeException('Item no longer in bag.');
   $qty=intValue('qty',0,20);
-  if($qty===0){unset($items[$key]);}else{$p=product((int)$items[$key]['id']);if(!$p||!in_array($items[$key]['size'],sizes($p),true))throw new RuntimeException('Item unavailable; remove it.');$sum=$qty;foreach($items as $k=>$i)if($k!==$key&&$i['id']===$items[$key]['id'])$sum+=$i['qty'];if($sum>$p['stock']||$sum>20)throw new RuntimeException('Not enough stock.');$items[$key]['qty']=$qty;}
+  if($qty===0){unset($items[$key]);}else{$p=product((int)$items[$key]['id']);if(!$p||!in_array($items[$key]['size'],sizes($p),true))throw new RuntimeException('Item unavailable; remove it.');$sizeAvail=productSizeAvailable($p,(string)$items[$key]['size']);if($qty>$sizeAvail)throw new RuntimeException('Only '.$sizeAvail.' available in size '.$items[$key]['size'].'.');$sum=$qty;foreach($items as $k=>$i)if($k!==$key&&$i['id']===$items[$key]['id'])$sum+=$i['qty'];if($sum>$p['stock']||$sum>20)throw new RuntimeException('Not enough stock.');$items[$key]['qty']=$qty;}
   $_SESSION['cart']=$items;unset($_SESSION['checkout_token']);flash('Bag updated.');redir($back);
  case 'wish':
   $u=requireUser();$id=intValue('id',1,2147483647);$back='/?page=product&id='.$id;if(!product($id))throw new RuntimeException('Product unavailable.');
   if(one('SELECT product_id FROM wishlist WHERE user_id=? AND product_id=?',[$u['id'],$id]))q('DELETE FROM wishlist WHERE user_id=? AND product_id=?',[$u['id'],$id]);else q('INSERT INTO wishlist(user_id,product_id) VALUES (?,?)',[$u['id'],$id]);flash('Wishlist updated.');redir($back);
  case 'place_order':
-  $back='/?page=checkout';$u=requireUser();$token=val('token',64);
-  $existing=one('SELECT order_number FROM orders WHERE checkout_token=? AND user_id=?',[$token,$u['id']]);if($existing)redir('/?page=order&number='.rawurlencode($existing['order_number']));
+  $back='/?page=checkout';$u=me();$token=val('token',64);ensureStorefrontFeaturesSchema();
+  $existing=one('SELECT order_number,email FROM orders WHERE checkout_token=?',[$token]);
+  if($existing){rememberGuestOrder((string)$existing['order_number'],(string)$existing['email']);redir('/?page=order&number='.rawurlencode($existing['order_number']));}
   if(empty($_SESSION['checkout_token'])||!hash_equals($_SESSION['checkout_token'],$token))throw new RuntimeException('Checkout expired. Reload and try again.');
-  if(($_POST['agree']??'')!=='1')throw new RuntimeException('Please accept the shipping and return policy.');$name=val('name',120);$phone=val('phone',32);if(!preg_match('/^[+0-9() -]{7,32}$/D',$phone))throw new RuntimeException('Enter a valid phone number.');
+  if(($_POST['agree']??'')!=='1')throw new RuntimeException('Please accept the shipping and return policy.');
+  $name=val('name',120);$email=$u?(string)$u['email']:emailValue('email');$uid=$u?(int)$u['id']:null;
+  $phone=val('phone',32);if(!preg_match('/^[+0-9() -]{7,32}$/D',$phone))throw new RuntimeException('Enter a valid phone number.');
   $addr=val('address',1000);$city=val('city',120);$region=val('region',120);$pin=val('pin',6);if(!preg_match('/^[1-9][0-9]{5}$/D',$pin))throw new RuntimeException('Enter a valid Indian PIN code.');
   $items=cart();if(!$items)throw new RuntimeException('Bag is empty.');
   $db->beginTransaction();$open=q("SELECT value FROM settings WHERE name='store_open' FOR UPDATE")->fetchColumn();if($open!=='1')throw new RuntimeException('The store is not accepting orders yet.');
   $group=[];foreach($items as $i)$group[(int)$i['id']]=($group[(int)$i['id']]??0)+(int)$i['qty'];ksort($group);
   $products=[];foreach($group as $id=>$qty){$p=product($id,true);if(!$p||$qty>$p['stock'])throw new RuntimeException('Stock changed. Please review your bag.');$products[$id]=$p;}
-  $subtotal=0;foreach($items as $i){$p=$products[$i['id']];if(!in_array($i['size'],sizes($p),true))throw new RuntimeException('A selected size is unavailable.');$subtotal+=(int)$p['price_paise']*(int)$i['qty'];}
+  $subtotal=0;foreach($items as $i){$p=$products[$i['id']];if(!in_array($i['size'],sizes($p),true)||$i['qty']>productSizeAvailable($p,(string)$i['size']))throw new RuntimeException('Selected size stock changed. Please review your bag.');$subtotal+=(int)$p['price_paise']*(int)$i['qty'];}
   $shipping=(int)setting('shipping_paise','0');$total=$subtotal+$shipping;if($total!==(int)($_SESSION['checkout_quote']??-1))throw new RuntimeException('Prices or shipping changed. Review the updated total.');if($total>4294967295)throw new RuntimeException('Order value too high.');
   $number='ZZ-'.strtoupper(bin2hex(random_bytes(7)));$full=implode(', ',[$addr,$city,$region,$pin,'India']);
-  q('INSERT INTO orders(user_id,order_number,checkout_token,customer_name,email,phone,address,subtotal_paise,shipping_paise,total_paise) VALUES (?,?,?,?,?,?,?,?,?,?)',[$u['id'],$number,$token,$name,$u['email'],$phone,$full,$subtotal,$shipping,$total]);$oid=(int)$db->lastInsertId();
-  foreach($items as $i){$p=$products[$i['id']];q('INSERT INTO order_items(order_id,product_id,product_name,sku,size,quantity,price_paise) VALUES (?,?,?,?,?,?,?)',[$oid,$p['id'],$p['name'],$p['sku'],$i['size'],$i['qty'],$p['price_paise']]);}
+  q('INSERT INTO orders(user_id,order_number,checkout_token,customer_name,email,phone,address,subtotal_paise,shipping_paise,total_paise) VALUES (?,?,?,?,?,?,?,?,?,?)',[$uid,$number,$token,$name,$email,$phone,$full,$subtotal,$shipping,$total]);$oid=(int)$db->lastInsertId();
+  foreach($items as $i){$p=$products[$i['id']];q('INSERT INTO order_items(order_id,product_id,product_name,sku,size,quantity,price_paise) VALUES (?,?,?,?,?,?,?)',[$oid,$p['id'],$p['name'],$p['sku'],$i['size'],$i['qty'],$p['price_paise']]);decrementSizeStock((int)$p['id'],(string)$i['size'],(int)$i['qty']);}
   foreach($group as $id=>$qty)q('UPDATE products SET stock=stock-?,row_version=row_version+1 WHERE id=?',[$qty,$id]);
-  $title='Order received: '.$number;$msg='Your cash-on-delivery order of '.money($total).' has been placed. Track it in your account.';
-  notif((int)$u['id'],$oid,$title,$msg);$emails=[queueEmail($u['email'],$title,$msg)];
-  foreach(all("SELECT id,email FROM users WHERE role='admin' AND active=1") as $a){$t='New order: '.$number;$m='A new order of '.money($total).' needs your attention in the admin panel.';notif((int)$a['id'],$oid,$t,$m);$emails[]=queueEmail($a['email'],$t,$m);}
-  $db->commit();$_SESSION['cart']=[];unset($_SESSION['checkout_token']);deliver($emails);flash('Order placed successfully.');redir('/?page=order&number='.rawurlencode($number));
+  $title='Order received: '.$number;$msg='Your cash-on-delivery order of '.money($total).' has been placed. Order number: '.$number.'.';
+  if($uid)notif($uid,$oid,$title,$msg);
+  $emails=[queueEmail($email,$title,$msg)];
+  foreach(all("SELECT id,email FROM users WHERE role='admin' AND active=1") as $a){$t='New order: '.$number;$m='A new '.($uid?'':'guest ').'order of '.money($total).' needs your attention in the admin panel.';notif((int)$a['id'],$oid,$t,$m);$emails[]=queueEmail($a['email'],$t,$m);}
+  $db->commit();rememberGuestOrder($number,$email);$_SESSION['cart']=[];unset($_SESSION['checkout_token']);deliver($emails);flash('Order placed successfully. Save your order number '.$number.' to track delivery.');redir('/?page=order&number='.rawurlencode($number));
+ case 'order_track':
+  $back='/?page=order';rate('order_track',12);
+  $num=strtoupper(val('order_number',40));$email=emailValue('email');
+  $o=one('SELECT order_number,email FROM orders WHERE order_number=? AND LOWER(email)=?',[$num,$email]);
+  if(!$o)throw new RuntimeException('No order found matching that order number and email.');
+  rememberGuestOrder((string)$o['order_number'],(string)$o['email']);
+  redir('/?page=order&number='.rawurlencode($o['order_number']));
+ case 'review_submit':
+  $id=intValue('id',1,2147483647);$back='/?page=product&id='.$id.'#reviews';rate('review_submit',8);ensureStorefrontFeaturesSchema();
+  $p=product($id);if(!$p)throw new RuntimeException('Product unavailable.');
+  $u=me();$rating=intValue('rating',1,5);$title=val('title',160,false);$body=val('body',2000);
+  $rName=$u?(string)$u['name']:val('reviewer_name',120);
+  $rEmail=$u?(string)$u['email']:emailValue('reviewer_email');
+  $uid=$u?(int)$u['id']:null;
+  $verified=hasVerifiedPurchase($id,$uid,$rEmail)?1:0;
+  q('INSERT INTO product_reviews(product_id,user_id,reviewer_name,reviewer_email,rating,title,body,verified_purchase) VALUES (?,?,?,?,?,?,?,?)',[$id,$uid,$rName,$rEmail,$rating,$title,$body,$verified]);
+  flash($verified?'Thank you! Your verified review has been published.':'Thank you! Your review has been published.');
+  redir($back);
+ case 'back_in_stock':
+  $id=intValue('id',1,2147483647);$back='/?page=product&id='.$id;rate('back_in_stock',8);ensureStorefrontFeaturesSchema();
+  $p=product($id);if(!$p)throw new RuntimeException('Product unavailable.');
+  $size=val('size',80,false);$u=me();$email=$u?(string)$u['email']:emailValue('email');
+  saveBackInStockAlert($id,$size,$email);
+  flash('You’re on the list! We’ll email '.$email.' as soon as '.$p['name'].($size?' ('.$size.')':'').' is back in stock.');
+  redir($back);
  case 'read_notifications':
   $u=requireUser();q('UPDATE notifications SET read_at=NOW() WHERE user_id=? AND read_at IS NULL',[$u['id']]);redir('/?page=notifications');
  case 'profile':

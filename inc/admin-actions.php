@@ -63,11 +63,11 @@ function adminAction(array $admin): void {
   if(!in_array($status,$trans[$o['status']],true)||!in_array($pay,['paid','unpaid'],true))throw new RuntimeException('Invalid order status transition.');
   if($status==='cancelled'&&$pay==='paid')throw new RuntimeException('Record payment as unpaid only after resolving any refund outside the system.');
   if($pay==='paid'&&$status!=='delivered')throw new RuntimeException('Mark COD paid only once delivered.');
-  if($status==='cancelled'&&$o['status']!=='cancelled'){foreach(all('SELECT product_id,SUM(quantity) qty FROM order_items WHERE order_id=? GROUP BY product_id ORDER BY product_id',[$id]) as $i)q('UPDATE products SET stock=stock+?,row_version=row_version+1 WHERE id=?',[$i['qty'],$i['product_id']]);}
+  if($status==='cancelled'&&$o['status']!=='cancelled'){foreach(all('SELECT product_id,size,quantity FROM order_items WHERE order_id=?',[$id]) as $si)restoreSizeStock((int)$si['product_id'],(string)$si['size'],(int)$si['quantity']);foreach(all('SELECT product_id,SUM(quantity) qty FROM order_items WHERE order_id=? GROUP BY product_id ORDER BY product_id',[$id]) as $i)q('UPDATE products SET stock=stock+?,row_version=row_version+1 WHERE id=?',[$i['qty'],$i['product_id']]);}
   q('UPDATE orders SET status=?,payment_status=?,tracking=? WHERE id=?',[$status,$pay,$tracking,$id]);$emails=[];
   if($o['status']!==$status||$o['tracking']!==$tracking||$o['payment_status']!==$pay){
    $title='Order '.$o['order_number'].': '.stateLabel($status);$msg='Order status: '.stateLabel($status).'. Payment: '.stateLabel($pay).'.'.($tracking?' Tracking: '.$tracking:'');
-   notif((int)$o['user_id'],$id,$title,$msg);$emails[]=queueEmail($o['email'],$title,$msg);
+   if(!empty($o['user_id']))notif((int)$o['user_id'],$id,$title,$msg);$emails[]=queueEmail($o['email'],$title,$msg);
    foreach(all("SELECT id FROM users WHERE role='admin' AND active=1 AND id<>?",[$admin['id']]) as $a2)notif((int)$a2['id'],$id,$title,$msg);
   }
   $db->commit();deliver($emails);flash('Order updated.');redir($back);

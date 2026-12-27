@@ -95,7 +95,7 @@ function cart(): array {return $_SESSION['cart']??[];}
 function cartCount(): int {return array_sum(array_column(cart(),'qty'));}
 function sizes(array $p): array {return array_values(array_filter(array_map('trim',explode(',',$p['sizes']))));}
 function product(int $id,bool $lock=false): ?array {return one('SELECT p.* FROM products p JOIN categories c ON c.id=p.category_id WHERE p.id=? AND p.active=1 AND c.active=1'.($lock?' FOR UPDATE':''),[$id]);}
-function cartRows(): array {$rows=[];foreach(cart() as $key=>$i){$p=product((int)$i['id']);$rows[]=['key'=>$key,'product'=>$p,'id'=>$i['id'],'size'=>$i['size'],'qty'=>$i['qty'],'valid'=>$p&&in_array($i['size'],sizes($p),true)&&$i['qty']<=$p['stock']];}return $rows;}
+function cartRows(): array {$rows=[];foreach(cart() as $key=>$i){$p=product((int)$i['id']);$avail=$p?productSizeAvailable($p,(string)$i['size']):0;$rows[]=['key'=>$key,'product'=>$p,'id'=>$i['id'],'size'=>$i['size'],'qty'=>$i['qty'],'avail'=>$avail,'valid'=>$p&&in_array($i['size'],sizes($p),true)&&$i['qty']<=$avail];}return $rows;}
 function totalRows(array $rows): int {$n=0;foreach($rows as $r)if($r['product'])$n+=(int)$r['product']['price_paise']*(int)$r['qty'];return $n;}
 function stateLabel(string $s): string {return ucfirst($s);}
 function uploadImage(string $old=''): string {
@@ -110,3 +110,4 @@ function safeError(Throwable $e): string {if($e instanceof PDOException){error_l
 require_once __DIR__.'/support.php';
 require_once __DIR__.'/otp.php';
 require_once __DIR__.'/catalog.php';
+require_once __DIR__.'/storefront-features.php';
