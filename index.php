@@ -145,7 +145,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
 }
 
 $page=(string)($_GET['page']??'home');$u=me();$private=['account','edit-profile','change-password','addresses','wishlist','notifications','tickets'];if(in_array($page,$private,true)&&!$u)redir('/?page=login');
-$names=['home'=>'Shop by category','shop'=>'Shop','category'=>'Category','product'=>'Product','cart'=>'Shopping bag','checkout'=>'Checkout','login'=>'Sign in','register'=>'Create account','forgot'=>'Reset password','reset'=>'Set new password','account'=>'My account','edit-profile'=>'Edit profile','change-password'=>'Change password','addresses'=>'Saved addresses','wishlist'=>'Wishlist','notifications'=>'Notifications','order'=>'Order details','about'=>'Our story','contact'=>'Contact & support','ticket'=>'Track support ticket','tickets'=>'Support tickets','policy'=>'Shipping & returns','privacy'=>'Privacy'];
+$names=['home'=>'Shop by category','shop'=>'Shop','category'=>'Category','product'=>'Product','cart'=>'Shopping bag','checkout'=>'Checkout','login'=>'Sign in','register'=>'Create account','forgot'=>'Reset password','reset'=>'Set new password','account'=>'My account','edit-profile'=>'Edit profile','change-password'=>'Change password','addresses'=>'Saved addresses','wishlist'=>'Wishlist','notifications'=>'Notifications','order'=>'Order details','about'=>'Our story','contact'=>'Contact & support','ticket'=>'Track support ticket','tickets'=>'Support tickets','invoice'=>'Order invoice','policy'=>'Shipping & returns','privacy'=>'Privacy'];
 if(!isset($names[$page])){http_response_code(404);$page='notfound';}
 $p=null;$activeCat=null;$parentCat=null;
 if($page==='product'){$p=product(max(0,(int)($_GET['id']??0)));if(!$p)http_response_code(404);}
@@ -248,6 +248,7 @@ case 'category':
  $ps=all("SELECT p.* FROM products p JOIN categories c ON c.id=p.category_id {$whereSql} ORDER BY {$order} LIMIT 25 OFFSET {$offset}",$args);
  $more=count($ps)>24;$ps=array_slice($ps,0,24);
  $totalCount=(int)scalar("SELECT COUNT(*) FROM products p JOIN categories c ON c.id=p.category_id {$whereSql}",$args);
+ $inStockCount=(int)scalar("SELECT COUNT(*) FROM products p JOIN categories c ON c.id=p.category_id {$whereSql} AND p.stock>0",$args);
  $filterQuery=['page'=>'category','slug'=>$activeCat['slug'],'sort'=>$sort];
  if($selColors)$filterQuery['color']=$selColors;
  if($selSizes)$filterQuery['size']=$selSizes;
@@ -267,7 +268,7 @@ case 'category':
  <div class="cat-header">
   <div class="eyebrow"><?=$parentCat?e($parentCat['name']).' collection':'Category'?></div>
   <h1><?=$parentCat?e($parentCat['name'].' · '.$activeCat['name']):e($activeCat['name'])?></h1>
-  <p class="cat-subtitle"><?=$totalCount?> <?=$totalCount===1?'item':'items'?> available</p>
+  <p class="cat-subtitle"><?php if($inStockCount===$totalCount):?><?=$totalCount?> <?=$totalCount===1?'item':'items'?> in stock<?php else:?><?=$totalCount?> <?=$totalCount===1?'product':'products'?> (<?=$inStockCount?> in stock)<?php endif;?></p>
  </div>
  <?php if($siblingSubs&&!$parentCat):?>
   <section class="subcat-showcase" aria-label="<?=e($rootCat['name'])?> subcategories">
@@ -367,12 +368,54 @@ case 'shop':
  $smart=catalogResolveSmartSearch($search,$category);
  $effectiveCat=$smart['category_id'];
  $autoCat=$smart['auto_category'];
- $args=[];$sql='SELECT p.* FROM products p JOIN categories c ON c.id=p.category_id LEFT JOIN categories pc ON pc.id=c.parent_id WHERE p.active=1 AND c.active=1';
- if($effectiveCat){$cIds=categoryTreeIds($effectiveCat);$ph=implode(',',array_fill(0,count($cIds),'?'));$sql.=" AND p.category_id IN ({$ph})";$args=array_merge($args,$cIds);}
- if($smart['remaining_tokens']){[$sClause,$sArgs]=catalogSearchClause($search,$smart['remaining_tokens']);$sql.=$sClause;$args=array_merge($args,$sArgs);}
- elseif($search!==''&&!$autoCat){[$sClause,$sArgs]=catalogSearchClause($search);$sql.=$sClause;$args=array_merge($args,$sArgs);}
+ $baseArgs=[];$baseWhere='WHERE p.active=1 AND c.active=1';
+ if($effectiveCat){$cIds=categoryTreeIds($effectiveCat);$ph=implode(',',array_fill(0,count($cIds),'?'));$baseWhere.=" AND p.category_id IN ({$ph})";$baseArgs=array_merge($baseArgs,$cIds);}
+ if($smart['remaining_tokens']){[$sClause,$sArgs]=catalogSearchClause($search,$smart['remaining_tokens']);$baseWhere.=$sClause;$baseArgs=array_merge($baseArgs,$sArgs);}
+ elseif($search!==''&&!$autoCat){[$sClause,$sArgs]=catalogSearchClause($search);$baseWhere.=$sClause;$baseArgs=array_merge($baseArgs,$sArgs);}
+
+ // Collect filter facets from base search/category result set
+ $facetRows=all("SELECT p.color,p.sizes,p.price_paise FROM products p JOIN categories c ON c.id=p.category_id LEFT JOIN categories pc ON pc.id=c.parent_id {$baseWhere}",$baseArgs);
+ $availColors=[];$availSizes=[];$facetMin=null;$facetMax=null;
+ foreach($facetRows as $fr){
+  $col=trim((string)($fr['color']??''));
+  if($col!==''&&!in_array($col,$availColors,true))$availColors[]=$col;
+  foreach(array_map('trim',explode(',',(string)($fr['sizes']??''))) as $sz){
+   if($sz!==''&&!in_array($sz,$availSizes,true))$availSizes[]=$sz;
+  }
+  $pr=(int)round(((int)$fr['price_paise'])/100);
+  if($facetMin===null||$pr<$facetMin)$facetMin=$pr;
+  if($facetMax===null||$pr>$facetMax)$facetMax=$pr;
+ }
+ sort($availColors);
+ $selColors=array_values(array_filter(array_map('trim',is_array($_GET['color']??null)?$_GET['color']:[]),static fn($v)=>$v!==''&&in_array($v,$availColors,true)));
+ $selSizes=array_values(array_filter(array_map('trim',is_array($_GET['size']??null)?$_GET['size']:[]),static fn($v)=>$v!==''&&in_array($v,$availSizes,true)));
+ $minPriceRaw=trim((string)($_GET['min_price']??''));
+ $maxPriceRaw=trim((string)($_GET['max_price']??''));
+ $minPrice=($minPriceRaw!==''&&is_numeric($minPriceRaw)&&((int)$minPriceRaw)>=0)?(int)$minPriceRaw:null;
+ $maxPrice=($maxPriceRaw!==''&&is_numeric($maxPriceRaw)&&((int)$maxPriceRaw)>=0)?(int)$maxPriceRaw:null;
+ $inStock=($_GET['in_stock']??'')==='1';
+ $activeFilterCount=count($selColors)+count($selSizes)+($minPrice!==null?1:0)+($maxPrice!==null?1:0)+($inStock?1:0);
+
+ $args=$baseArgs;$whereSql=$baseWhere;
+ if($selColors){$cPh=implode(',',array_fill(0,count($selColors),'?'));$whereSql.=" AND p.color IN ({$cPh})";$args=array_merge($args,$selColors);}
+ if($selSizes){
+  $sParts=[];
+  foreach($selSizes as $sz){$sParts[]="CONCAT(',', REPLACE(p.sizes, ', ', ','), ',') LIKE ?";$args[]='%,'.$sz.',%';}
+  $whereSql.=' AND ('.implode(' OR ',$sParts).')';
+ }
+ if($minPrice!==null){$whereSql.=' AND p.price_paise>=?';$args[]=$minPrice*100;}
+ if($maxPrice!==null){$whereSql.=' AND p.price_paise<=?';$args[]=$maxPrice*100;}
+ if($inStock){$whereSql.=' AND p.stock>0';}
+
  $pg=max(1,min(1000,(int)($_GET['pg']??1)));$offset=($pg-1)*24;
- $sort=(string)($_GET['sort']??'new');$order=['new'=>'p.id DESC','low'=>'p.price_paise ASC,p.id','high'=>'p.price_paise DESC,p.id','name'=>'p.name ASC,p.id'][$sort]??'p.id DESC';$ps=all($sql.' ORDER BY '.$order.' LIMIT 25 OFFSET '.$offset,$args);$more=count($ps)>24;$ps=array_slice($ps,0,24);
+ $sort=(string)($_GET['sort']??'new');
+ $order=['new'=>'p.id DESC','low'=>'p.price_paise ASC,p.id','high'=>'p.price_paise DESC,p.id','name'=>'p.name ASC,p.id'][$sort]??'p.id DESC';
+ $sql='SELECT p.* FROM products p JOIN categories c ON c.id=p.category_id LEFT JOIN categories pc ON pc.id=c.parent_id '.$whereSql;
+ $ps=all($sql.' ORDER BY '.$order.' LIMIT 25 OFFSET '.$offset,$args);
+ $more=count($ps)>24;$ps=array_slice($ps,0,24);
+ $shopTotal=(int)scalar('SELECT COUNT(*) FROM products p JOIN categories c ON c.id=p.category_id LEFT JOIN categories pc ON pc.id=c.parent_id '.$whereSql,$args);
+ $shopInStock=(int)scalar('SELECT COUNT(*) FROM products p JOIN categories c ON c.id=p.category_id LEFT JOIN categories pc ON pc.id=c.parent_id '.$whereSql.' AND p.stock>0',$args);
+ $didYouMean=$search!==''?suggestSearchQuery($search):null;
  $shopRootCat=null;$shopSubs=[];
  if($effectiveCat){
   $selCat=findCategoryById($effectiveCat);
@@ -381,10 +424,75 @@ case 'shop':
    if($shopRootCat)$shopSubs=subCategories((int)$shopRootCat['id']);
   }
  }
+ $shopFilterQuery=['page'=>'shop','category'=>$effectiveCat,'q'=>$search,'sort'=>$sort];
+ if($selColors)$shopFilterQuery['color']=$selColors;
+ if($selSizes)$shopFilterQuery['size']=$selSizes;
+ if($minPrice!==null)$shopFilterQuery['min_price']=$minPrice;
+ if($maxPrice!==null)$shopFilterQuery['max_price']=$maxPrice;
+ if($inStock)$shopFilterQuery['in_stock']='1';
  ?>
- <h1>Shop the collection</h1><form class="filterbar" method="get"><input type="hidden" name="page" value="shop"><input type="hidden" name="prev_q" value="<?=e($search)?>"><input type="hidden" name="auto_cat" value="<?=$autoCat?(int)$autoCat['id']:0?>"><label>Search<input type="search" name="q" value="<?=e($search)?>" placeholder="Try: watches for men, shirts..."></label><label>Category<select name="category"><option value="0">All categories</option><?php foreach(allCategoriesHierarchical() as $c):?><option value="<?=$c['id']?>" <?=$effectiveCat==(int)$c['id']?'selected':''?>><?=e($c['display_name'])?></option><?php endforeach;?></select></label><label>Sort<select name="sort"><?php foreach(['new'=>'Newest','low'=>'Price: low to high','high'=>'Price: high to low','name'=>'Name'] as $key=>$label):?><option value="<?=$key?>" <?=$key===$sort?'selected':''?>><?=$label?></option><?php endforeach;?></select></label><button class="btn">Apply filters</button></form>
+ <h1><?=$search!==''?'Search: '.e($search):'Shop the collection'?></h1>
+ <p class="cat-subtitle"><?php if($shopInStock===$shopTotal):?><?=$shopTotal?> <?=$shopTotal===1?'item':'items'?> in stock<?php else:?><?=$shopTotal?> <?=$shopTotal===1?'product':'products'?> (<?=$shopInStock?> in stock)<?php endif;?></p>
+ <?php if($didYouMean):?>
+ <div class="did-you-mean">Did you mean <a class="textlink" href="<?=e('/?'.http_build_query(['page'=>'shop','q'=>$didYouMean,'sort'=>$sort]))?>"><strong><?=e($didYouMean)?></strong></a>?</div>
+ <?php endif;?>
+ <div class="shop-search-wrap">
+  <form class="filterbar" method="get" id="shop-search-form">
+   <input type="hidden" name="page" value="shop">
+   <input type="hidden" name="prev_q" value="<?=e($search)?>">
+   <input type="hidden" name="auto_cat" value="<?=$autoCat?(int)$autoCat['id']:0?>">
+   <input type="hidden" name="sort" value="<?=e($sort)?>">
+   <label>Search<input type="search" name="q" value="<?=e($search)?>" placeholder="Try: watches for men, shirts, sneakers..." autocomplete="off" data-search-autocomplete="shop-search-suggest"></label>
+   <label>Category<select name="category" data-auto-submit><option value="0">All categories</option><?php foreach(allCategoriesHierarchical() as $c):?><option value="<?=$c['id']?>" <?=$effectiveCat==(int)$c['id']?'selected':''?>><?=e($c['display_name'])?></option><?php endforeach;?></select></label>
+   <button class="btn">Search</button>
+  </form>
+  <div class="search-suggest-box" id="shop-search-suggest" hidden></div>
+ </div>
+ <div class="cat-controls-bar">
+  <button type="button" class="cat-filter-trigger <?=$activeFilterCount?'is-active':''?>" data-filter-open aria-controls="cat-filter-modal" aria-expanded="false">
+   <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 6h16M7 12h10M10 18h4"/></svg>
+   <span>Filter</span>
+   <?php if($activeFilterCount>0):?><span class="cat-filter-count"><?=$activeFilterCount?></span><?php endif;?>
+  </button>
+  <form class="cat-sort-form" method="get" action="/">
+   <input type="hidden" name="page" value="shop">
+   <input type="hidden" name="category" value="<?=$effectiveCat?>">
+   <input type="hidden" name="q" value="<?=e($search)?>">
+   <?php foreach($selColors as $scVal):?><input type="hidden" name="color[]" value="<?=e($scVal)?>"><?php endforeach;?>
+   <?php foreach($selSizes as $ssVal):?><input type="hidden" name="size[]" value="<?=e($ssVal)?>"><?php endforeach;?>
+   <?php if($minPrice!==null):?><input type="hidden" name="min_price" value="<?=$minPrice?>"><?php endif;?>
+   <?php if($maxPrice!==null):?><input type="hidden" name="max_price" value="<?=$maxPrice?>"><?php endif;?>
+   <?php if($inStock):?><input type="hidden" name="in_stock" value="1"><?php endif;?>
+   <label class="cat-sort-label"><span>Sort</span><select name="sort" data-auto-submit aria-label="Sort products"><?php foreach(['new'=>'Newest','low'=>'Price: low to high','high'=>'Price: high to low','name'=>'Name'] as $key=>$label):?><option value="<?=$key?>" <?=$key===$sort?'selected':''?>><?=$label?></option><?php endforeach;?></select></label>
+  </form>
+ </div>
+ <div class="cat-filter-modal" id="cat-filter-modal" role="dialog" aria-modal="true" aria-labelledby="cat-filter-title" hidden>
+  <div class="cat-filter-sheet">
+   <div class="cat-filter-head">
+    <h2 id="cat-filter-title">Filter results</h2>
+    <button type="button" class="cat-filter-close" data-filter-close aria-label="Close filters"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+   </div>
+   <form class="cat-filter-form" method="get" action="/">
+    <input type="hidden" name="page" value="shop">
+    <input type="hidden" name="category" value="<?=$effectiveCat?>">
+    <input type="hidden" name="q" value="<?=e($search)?>">
+    <input type="hidden" name="sort" value="<?=e($sort)?>">
+    <div class="cat-filter-body">
+     <?php if($availSizes):?>
+     <fieldset class="cat-filter-group"><legend>Size</legend><div class="filter-chip-grid"><?php foreach($availSizes as $sz):?><label class="filter-chip"><input type="checkbox" name="size[]" value="<?=e($sz)?>" <?=in_array($sz,$selSizes,true)?'checked':''?>><span><?=e($sz)?></span></label><?php endforeach;?></div></fieldset>
+     <?php endif;?>
+     <?php if($availColors):?>
+     <fieldset class="cat-filter-group"><legend>Color</legend><div class="filter-chip-grid"><?php foreach($availColors as $col):?><label class="filter-chip"><input type="checkbox" name="color[]" value="<?=e($col)?>" <?=in_array($col,$selColors,true)?'checked':''?>><span><?=e($col)?></span></label><?php endforeach;?></div></fieldset>
+     <?php endif;?>
+     <fieldset class="cat-filter-group"><legend>Price (&#8377;)</legend><div class="filter-price-row"><label>Min<input type="number" name="min_price" min="0" step="100" value="<?=$minPrice!==null?$minPrice:''?>" placeholder="<?=$facetMin!==null?$facetMin:'0'?>"></label><label>Max<input type="number" name="max_price" min="0" step="100" value="<?=$maxPrice!==null?$maxPrice:''?>" placeholder="<?=$facetMax!==null?$facetMax:'5000'?>"></label></div></fieldset>
+     <fieldset class="cat-filter-group"><legend>Availability</legend><label class="filter-check-row"><input type="checkbox" name="in_stock" value="1" <?=$inStock?'checked':''?>><span>In stock only</span></label></fieldset>
+    </div>
+    <div class="cat-filter-foot"><a class="btn light" href="<?=e('/?'.http_build_query(['page'=>'shop','category'=>$effectiveCat,'q'=>$search,'sort'=>$sort]))?>">Clear all</a><button type="submit" class="btn">Apply</button></div>
+   </form>
+  </div>
+ </div>
  <?php if($autoCat||$shopSubs):?><div class="subcat-tabs" role="navigation" aria-label="Quick category filters"><?php if($shopRootCat&&$shopSubs):?><a class="subcat-tab <?=$effectiveCat===(int)$shopRootCat['id']?'is-active':''?>" href="<?=e('/?'.http_build_query(['page'=>'shop','category'=>(int)$shopRootCat['id'],'q'=>implode(' ',$smart['remaining_tokens']),'sort'=>$sort]))?>">All <?=e($shopRootCat['name'])?></a><?php foreach($shopSubs as $sc):?><a class="subcat-tab <?=$effectiveCat===(int)$sc['id']?'is-active':''?>" href="<?=e('/?'.http_build_query(['page'=>'shop','category'=>(int)$sc['id'],'q'=>implode(' ',$smart['remaining_tokens']),'sort'=>$sort]))?>"><?=e($sc['name'])?></a><?php endforeach;?><?php endif;?><?php if($autoCat):?><a class="subcat-tab" href="/?page=shop">Clear filter &times;</a><?php endif;?></div><?php endif;?>
- <?php if(!$ps):?><div class="empty">No products found.</div><?php else:?><div class="products"><?php foreach($ps as $x)productCard($x);?></div><?php endif;?><div class="pager"><?php $base='/?'.http_build_query(['page'=>'shop','category'=>$effectiveCat,'q'=>$search,'sort'=>$sort]);if($pg>1):?><a class="btn light" href="<?=e($base.'&pg='.($pg-1))?>">Previous</a><?php endif;if($more):?><a class="btn light" href="<?=e($base.'&pg='.($pg+1))?>">Next</a><?php endif;?></div><?php break;
+ <?php if(!$ps):?><div class="empty">No products found.<?php if($didYouMean):?> Try searching for <a class="textlink" href="<?=e('/?'.http_build_query(['page'=>'shop','q'=>$didYouMean]))?>"><?=e($didYouMean)?></a>.<?php endif;?></div><?php else:?><div class="products"><?php foreach($ps as $x)productCard($x);?></div><?php endif;?><div class="pager"><?php $base='/?'.http_build_query($shopFilterQuery);if($pg>1):?><a class="btn light" href="<?=e($base.'&pg='.($pg-1))?>">Previous</a><?php endif;if($more):?><a class="btn light" href="<?=e($base.'&pg='.($pg+1))?>">Next</a><?php endif;?></div><?php break;
 case 'product':
  if(!$p):?><h1>Product unavailable</h1><a class="btn" href="/?page=shop">Back to shop</a><?php break;endif;
  recordRecentlyViewed((int)$p['id']);
@@ -399,9 +507,15 @@ case 'product':
  $relatedItems=relatedProducts($p,4);
  $recentItems=recentlyViewedProducts((int)$p['id'],4);
  $disc=($p['compare_paise']>$p['price_paise'])?(int)round((($p['compare_paise']-$p['price_paise'])/$p['compare_paise'])*100):0;
- $firstAvailSize='';$firstAvailStock=0;
- foreach($sizeStock as $szKey=>$szInfo){if($szInfo['stock']>0){$firstAvailSize=$szKey;$firstAvailStock=(int)$szInfo['stock'];break;}}
- if($firstAvailSize===''&&$sizeStock){$firstKey=(string)array_key_first($sizeStock);$firstAvailSize=$firstKey;$firstAvailStock=(int)$sizeStock[$firstKey]['stock'];}
+ $reqSize=trim((string)($_GET['size']??''));
+ $selectedSize='';$selectedStock=-1;
+ if($reqSize!==''&&isset($sizeStock[$reqSize])){
+  $selectedSize=$reqSize;$selectedStock=(int)$sizeStock[$reqSize]['stock'];
+ }elseif(count($sizeStock)===1){
+  $onlyKey=(string)array_key_first($sizeStock);
+  $selectedSize=$onlyKey;$selectedStock=(int)$sizeStock[$onlyKey]['stock'];
+ }
+ $anyInStock=false;foreach($sizeStock as $szInfo){if($szInfo['stock']>0){$anyInStock=true;break;}}
  $inWishlist=$u&&one('SELECT product_id FROM wishlist WHERE user_id=? AND product_id=?',[$u['id'],$p['id']]);
  $shareUrl=rtrim((string)($config['site_url']??''),'/').'/?page=product&id='.(int)$p['id'];
  $totalLookPaise=(int)$p['price_paise'];foreach($lookItems as $li)$totalLookPaise+=(int)$li['price_paise'];
@@ -483,7 +597,7 @@ case 'product':
     </div>
     <div class="size-pill-grid" role="radiogroup" aria-label="Choose size">
      <?php foreach($sizeStock as $szKey=>$szInfo):
-      $isSel=($szKey===$firstAvailSize);
+      $isSel=($selectedSize!==''&&$szKey===$selectedSize);
       $isOos=($szInfo['stock']<=0);
       $isLow=($szInfo['status']==='low');
      ?>
@@ -493,32 +607,42 @@ case 'product':
      </button>
      <?php endforeach;?>
     </div>
-    <p class="pdp-stock-status <?=$firstAvailStock<=0?'is-out':($firstAvailStock<=3?'is-low':'is-in')?>" id="pdp-stock-status">
-     <?php if($firstAvailStock<=0):?>Size <?=e($firstAvailSize)?> is currently out of stock.<?php elseif($firstAvailStock<=3):?>Hurry — only <?=$firstAvailStock?> left in size <?=e($firstAvailSize)?>.<?php else:?>In stock (<?=$firstAvailStock?> available in size <?=e($firstAvailSize)?>) · Ready to ship<?php endif;?>
+    <p class="pdp-stock-status <?=$selectedSize===''?($anyInStock?'':'is-out'):($selectedStock<=0?'is-out':($selectedStock<=3?'is-low':'is-in'))?>" id="pdp-stock-status">
+     <?php if($selectedSize===''):?><?=$anyInStock?'Select a size to check availability.':'Currently sold out across all sizes. Select a size for restock alerts.'?><?php elseif($selectedStock<=0):?>Size <?=e($selectedSize)?> is currently out of stock.<?php elseif($selectedStock<=3):?>Hurry — only <?=$selectedStock?> left in size <?=e($selectedSize)?>.<?php else:?>In stock (<?=$selectedStock?> available in size <?=e($selectedSize)?>) · Ready to ship<?php endif;?>
     </p>
    </div>
 
-   <form method="post" class="formbox pdp-add-form" id="pdp-add-form" <?=$firstAvailStock<=0?'hidden':''?>>
+   <form method="post" class="formbox pdp-add-form" id="pdp-add-form" <?=($selectedSize!==''&&$selectedStock<=0)?'hidden':''?>>
     <?php action('add')?>
     <input type="hidden" name="id" value="<?=$p['id']?>">
-    <input type="hidden" name="size" id="pdp-size-input" value="<?=e($firstAvailSize)?>">
+    <input type="hidden" name="size" id="pdp-size-input" value="<?=e($selectedSize)?>">
     <div class="pdp-buy-row">
-     <label class="pdp-qty-label">Qty<input type="number" name="qty" id="pdp-qty-input" value="1" min="1" max="<?=max(1,min(20,$firstAvailStock))?>" required></label>
-     <button type="submit" class="btn pdp-add-btn" id="pdp-add-btn">Add to bag</button>
+     <label class="pdp-qty-label">Qty<input type="number" name="qty" id="pdp-qty-input" value="1" min="1" max="<?=max(1,min(20,$selectedStock>0?$selectedStock:1))?>" required></label>
+     <button type="submit" class="btn pdp-add-btn" id="pdp-add-btn" <?=($selectedSize!==''&&$selectedStock<=0)?'disabled':''?>>Add to bag</button>
     </div>
    </form>
 
-   <div class="pdp-bis-box" id="pdp-bis-box" <?=$firstAvailStock>0?'hidden':''?>>
+   <div class="pdp-bis-box" id="pdp-bis-box" <?=($selectedSize!==''&&$selectedStock<=0)?'':'hidden'?>>
     <strong>Notify me when back in stock</strong>
-    <p class="small">Enter your email to get an instant alert when size <span id="pdp-bis-size-label"><?=e($firstAvailSize)?></span> is restocked.</p>
+    <p class="small">Enter your email to get an instant alert when size <span id="pdp-bis-size-label"><?=e($selectedSize)?></span> is restocked.</p>
     <form method="post" class="pdp-bis-form">
      <?php action('back_in_stock')?>
      <input type="hidden" name="id" value="<?=$p['id']?>">
-     <input type="hidden" name="size" id="pdp-bis-size-input" value="<?=e($firstAvailSize)?>">
+     <input type="hidden" name="size" id="pdp-bis-size-input" value="<?=e($selectedSize)?>">
      <input type="email" name="email" value="<?=e($u['email']??'')?>" placeholder="you@example.com" required maxlength="254" aria-label="Email for restock alert">
      <button type="submit" class="btn">Notify me</button>
     </form>
    </div>
+
+   <details class="pdp-alert-details">
+    <summary>Get a price-drop alert for this item</summary>
+    <form method="post" class="pdp-bis-form">
+     <?php action('price_drop')?>
+     <input type="hidden" name="id" value="<?=$p['id']?>">
+     <input type="email" name="email" value="<?=e($u['email']??'')?>" placeholder="you@example.com" required maxlength="254" aria-label="Email for price-drop alert">
+     <button type="submit" class="btn light">Alert me</button>
+    </form>
+   </details>
 
    <form method="post" class="pdp-wish-form">
     <?php action('wish')?>
@@ -530,7 +654,7 @@ case 'product':
     <div class="pdp-pin-head">
      <strong>Check delivery &amp; COD availability</strong>
     </div>
-    <form class="pdp-pin-form" data-pin-form data-subtotal="<?=(int)$p['price_paise']?>">
+    <form class="pdp-pin-form" data-pin-form data-subtotal="<?=(int)$p['price_paise']?>" novalidate>
      <input type="text" name="pin" inputmode="numeric" maxlength="6" pattern="[1-9][0-9]{5}" placeholder="Enter 6-digit PIN code" aria-label="Indian PIN code" required>
      <button type="submit" class="btn light">Check</button>
     </form>
@@ -609,7 +733,7 @@ case 'product':
       <span class="small">Your rating</span>
       <div class="star-picker-btns">
        <?php for($rVal=1;$rVal<=5;$rVal++):?>
-       <label class="star-pick-item"><input type="radio" name="rating" value="<?=$rVal?>" <?=$rVal===5?'checked':''?>><span><?=$rVal?> ★</span></label>
+       <label class="star-pick-item"><input type="radio" name="rating" value="<?=$rVal?>" required><span><?=$rVal?> ★</span></label>
        <?php endfor;?>
       </div>
      </div>
@@ -698,19 +822,31 @@ case 'product':
   </div>
   <div class="lightbox-hint">Click or tap image to toggle 2× zoom</div>
  </div>
+ <div class="pdp-sticky-bar" id="pdp-sticky-bar">
+  <div class="pdp-sticky-price">
+   <strong><?=money($p['price_paise'])?></strong>
+   <span id="pdp-sticky-size"><?=$selectedSize!==''?'Size '.e($selectedSize):'Choose size'?></span>
+  </div>
+  <button type="button" class="btn pdp-sticky-cta" id="pdp-sticky-cta"><?=$selectedSize!==''&&$selectedStock<=0?'Notify me':'Add to bag'?></button>
+ </div>
  <?php break;
 case 'cart':
  $rows=cartRows();$total=totalRows($rows);$valid=$rows&&!in_array(false,array_column($rows,'valid'),true);?>
- <h1>Your shopping bag</h1><?php if(!$rows):?><div class="empty">Your bag is empty. <a class="textlink" href="/?page=shop">Continue shopping</a></div><?php else:?><div class="two-col"><div><?php foreach($rows as $r):$x=$r['product'];?><article class="bag-row"><?php if($x):?><img src="<?=e($x['image'])?>" alt=""><?php endif;?><div><strong><?=e($x['name']??'Unavailable product')?></strong><p><?=e($r['size'])?> · <?=$x?money($x['price_paise']):''?></p><?php if(!$r['valid']):?><p class="error">Item cannot be ordered at its current quantity.</p><?php endif;?><form class="inline-form" method="post"><?php action('cart_update')?><input type="hidden" name="key" value="<?=e($r['key'])?>"><label>Qty<input type="number" name="qty" min="0" max="20" value="<?=$r['qty']?>" required></label><button class="btn light">Update</button></form><form method="post"><?php action('cart_update')?><input type="hidden" name="key" value="<?=e($r['key'])?>"><input type="hidden" name="qty" value="0"><button class="linkbutton">Remove</button></form></div></article><?php endforeach;?></div><aside class="summary"><h2>Order summary</h2><p>Subtotal: <strong><?=money($total)?></strong></p><p>Shipping: <?=money(setting('shipping_paise','0'))?></p><p>Total: <strong><?=money($total+(int)setting('shipping_paise','0'))?></strong></p><?php if($valid&&setting('store_open')==='1'):?><a class="btn" href="/?page=checkout">Checkout</a><?php else:?><p>Checkout unavailable. Review your bag or check back later.</p><?php endif;?></aside></div><?php endif;break;
+ <h1>Your shopping bag</h1><?php if(!$rows):?><div class="empty">Your bag is empty. <a class="textlink" href="/?page=shop">Continue shopping</a></div><?php else:?><div class="two-col"><div><?php foreach($rows as $r):$x=$r['product'];$maxQty=max(0,min(20,(int)($r['avail']??0)));$pSizeMap=$x?productSizeStock($x):[];?><article class="bag-row"><?php if($x):?><a href="/?page=product&id=<?=(int)$x['id']?>"><img src="<?=e($x['image'])?>" alt="<?=e($x['name'])?>"></a><?php endif;?><div><strong><a href="/?page=product&id=<?=(int)($x['id']??0)?>"><?=e($x['name']??'Unavailable product')?></a></strong><p><?=e($r['size'])?> · <?=$x?money($x['price_paise']):''?><?php if($x&&$maxQty>0&&$maxQty<=5):?> · <span class="low-stock-note">Only <?=$maxQty?> left</span><?php endif;?></p><?php if(!$r['valid']):?><p class="error">Only <?=$maxQty?> available in size <?=e($r['size'])?>. Adjust quantity or switch size.</p><?php endif;?><form class="inline-form bag-edit-form" method="post"><?php action('cart_update')?><input type="hidden" name="key" value="<?=e($r['key'])?>"><?php if(count($pSizeMap)>1):?><label>Size<select name="new_size"><?php foreach($pSizeMap as $szK=>$szV):?><option value="<?=e($szK)?>" <?=$szK===$r['size']?'selected':''?> <?=$szV['stock']<=0&&$szK!==$r['size']?'disabled':''?>><?=e($szK)?><?=$szV['stock']<=0?' (Out)':''?></option><?php endforeach;?></select></label><?php endif;?><label>Qty<input type="number" name="qty" min="0" max="<?=$maxQty?>" value="<?=$r['qty']?>" required></label><button class="btn light">Update</button></form><form method="post"><?php action('cart_update')?><input type="hidden" name="key" value="<?=e($r['key'])?>"><input type="hidden" name="qty" value="0"><button class="linkbutton">Remove</button></form></div></article><?php endforeach;?></div><aside class="summary"><h2>Order summary</h2><p>Subtotal: <strong><?=money($total)?></strong></p><p>Shipping: <?=money(setting('shipping_paise','0'))?></p><p>Total: <strong><?=money($total+(int)setting('shipping_paise','0'))?></strong></p><?php if($valid&&setting('store_open')==='1'):?><a class="btn" href="/?page=checkout">Checkout</a><?php else:?><p>Checkout unavailable. Review your bag or check back later.</p><?php endif;?></aside></div><?php endif;break;
 case 'checkout':
  $rows=cartRows();if(!$rows||in_array(false,array_column($rows,'valid'),true)||setting('store_open')!=='1'):?><h1>Checkout unavailable</h1><a class="btn" href="/?page=cart">Review your bag</a><?php break;endif;
  $_SESSION['checkout_token']=bin2hex(random_bytes(32));$subtotal=totalRows($rows);$shipping=(int)setting('shipping_paise','0');$_SESSION['checkout_quote']=$subtotal+$shipping;
- $savedAddresses=[];$delivery=null;if($u){[$savedAddresses,$delivery]=checkoutAddressChoice($u);}?>
+ $savedAddresses=[];$delivery=null;if($u){[$savedAddresses,$delivery]=checkoutAddressChoice($u);}
+ $initPin=trim((string)($delivery['pin']??''));
+ $initEta=preg_match('/^[1-9][0-9]{5}$/',$initPin)?checkPinDelivery($initPin,$subtotal):null;
+ ?>
  <h1><?=$u?'Checkout':'Guest checkout'?></h1>
- <?php if(!$u):?><div class="guest-banner"><strong>Checking out as a guest</strong> — no account needed. Already have one? <a class="textlink" href="/?page=login">Sign in</a> to use saved addresses.</div><?php endif;?>
- <div class="two-col"><div><?php if($u)checkoutAddressSelector($savedAddresses,$delivery);?><form class="formbox" method="post"><?php action('place_order')?><input type="hidden" name="token" value="<?=e($_SESSION['checkout_token'])?>"><h2>Delivery details</h2><?php field('name','Full name',$delivery['recipient']??($u['name']??''),'text',true,120);if(!$u){field('email','Email address (for order confirmation & tracking)','','email',true,254);}field('phone','Phone number',$delivery['phone']??'','tel',true,32);?><label>Delivery address<textarea name="address" required maxlength="1000"><?=e($delivery['address']??'')?></textarea></label><?php field('city','City',$delivery['city']??'','text',true,120);field('region','State / union territory',$delivery['region']??'','text',true,120);field('pin','PIN code',$delivery['pin']??'','text',true,6);?><h3>Payment: Cash on delivery</h3><p>No online payment is requested. Pay on delivery.</p><label class="check"><input type="checkbox" name="agree" value="1" required>I have reviewed the <a href="/?page=policy" target="_blank" rel="noopener">shipping and returns policy</a>.</label><button class="btn">Place order · <?=money($subtotal+$shipping)?></button></form></div><aside class="summary"><h2>Order summary</h2><?php foreach($rows as $r):?><p><?=e($r['product']['name'])?> (<?=e($r['size'])?>) × <?=$r['qty']?> · <?=money($r['product']['price_paise']*$r['qty'])?></p><?php endforeach;?><hr><p>Subtotal: <?=money($subtotal)?></p><p>Shipping: <?=money($shipping)?></p><h3>Total: <?=money($subtotal+$shipping)?></h3></aside></div><?php break;
+ <?php if(!$u):?><div class="guest-banner"><strong>Checking out as a guest</strong> — no account needed. Already have one? <a class="textlink" href="/?page=login&amp;next=checkout">Sign in</a> to use saved addresses and return straight here.</div><?php endif;?>
+ <div class="two-col"><div><?php if($u)checkoutAddressSelector($savedAddresses,$delivery);?><form class="formbox" method="post"><?php action('place_order')?><input type="hidden" name="token" value="<?=e($_SESSION['checkout_token'])?>"><h2>Delivery details</h2><?php field('name','Full name',$delivery['recipient']??($u['name']??''),'text',true,120);if(!$u){field('email','Email address (for order confirmation & tracking)','','email',true,254);}field('phone','Phone number',$delivery['phone']??'','tel',true,32);?><label>Delivery address<textarea name="address" required maxlength="1000"><?=e($delivery['address']??'')?></textarea></label><?php field('city','City',$delivery['city']??'','text',true,120);field('region','State / union territory',$delivery['region']??'','text',true,120);?><label>PIN code<input name="pin" id="checkout-pin-input" type="text" inputmode="numeric" pattern="[1-9][0-9]{5}" title="Enter a valid 6-digit Indian PIN code starting with 1–9" value="<?=e($initPin)?>" maxlength="6" data-checkout-pin data-subtotal="<?=$subtotal?>" required></label><div class="checkout-eta-box" id="checkout-eta-box" <?=$initEta&&!empty($initEta['ok'])?'':'hidden'?>><?php if($initEta&&!empty($initEta['ok'])):?><strong>Estimated delivery: <?=e($initEta['eta'])?></strong> <span>(<?=e($initEta['zone'])?> · <?=e($initEta['speed'])?>)</span><?php endif;?></div><h3>Payment: Cash on delivery</h3><p>Pay on delivery. No online payment is requested.</p><label class="check"><input type="checkbox" name="agree" value="1" required>I have reviewed the <a href="/?page=policy" target="_blank" rel="noopener">shipping and returns policy</a>.</label><button class="btn">Place order · <?=money($subtotal+$shipping)?></button></form></div><aside class="summary"><h2>Order summary</h2><?php foreach($rows as $r):?><p><?=e($r['product']['name'])?> (<?=e($r['size'])?>) × <?=$r['qty']?> · <?=money($r['product']['price_paise']*$r['qty'])?></p><?php endforeach;?><hr><p>Subtotal: <?=money($subtotal)?></p><p>Shipping: <?=money($shipping)?></p><p class="small" id="checkout-summary-eta"><?=$initEta&&!empty($initEta['ok'])?'Est. delivery: '.e($initEta['eta']):'Enter your 6-digit PIN for delivery date'?></p><h3>Total: <?=money($subtotal+$shipping)?></h3></aside></div><?php break;
 case 'login':
- ?><div class="auth"><h1>Sign in</h1><form class="formbox" method="post"><?php action('login');field('email','Email address','','email',true,254);field('password','Password','','password',true,72);?><button class="btn">Sign in</button></form><p><a class="textlink" href="/?page=register">Create account</a> · <a class="textlink" href="/?page=forgot">Forgot password?</a></p></div><?php break;
+ $nextDest=trim((string)($_GET['next']??''));
+ if(!preg_match('/^(?:checkout|cart|wishlist|account|orders)$/',$nextDest))$nextDest='';
+ ?><div class="auth"><h1>Sign in</h1><?php if($nextDest==='checkout'):?><p class="small">Sign in to continue directly to checkout with your saved addresses.</p><?php endif;?><form class="formbox" method="post"><?php action('login');?><?php if($nextDest!==''):?><input type="hidden" name="next" value="<?=e($nextDest)?>"><?php endif;?><?php field('email','Email address','','email',true,254);field('password','Password','','password',true,72);?><button class="btn">Sign in</button></form><p><a class="textlink" href="/?page=register">Create account</a> · <a class="textlink" href="/?page=forgot">Forgot password?</a></p></div><?php break;
 case 'register':
  $pendingEmail=strtolower(trim((string)($_SESSION['pending_signup_email']??'')));
  $isVerify=($_GET['step']??'')==='verify'&&$pendingEmail!==''&&otpHasPending('signup',$pendingEmail);
@@ -738,7 +874,13 @@ case 'reset':
  <?php endif;?>
  <p><a class="textlink" href="/?page=login">Back to sign in</a></p></div><?php break;
 case 'account':
- ?><h1>Welcome, <?=e($u['name'])?></h1><div class="account-links"><a class="btn light" href="/?page=wishlist">Wishlist</a><a class="btn light" href="/?page=addresses">Addresses</a><a class="btn light" href="/?page=edit-profile">Edit profile</a><a class="btn light" href="/?page=change-password">Change password</a><a class="btn light" href="/?page=tickets">Support tickets</a><a class="btn light" href="/?page=notifications">Notifications</a><?php if($u['role']==='admin'):?><a class="btn" href="/admin/index.php">Admin control panel</a><?php endif;?><form method="post"><?php action('logout')?><button class="btn light">Sign out</button></form></div><div id="orders"><h2>Your orders</h2><?php $os=all('SELECT * FROM orders WHERE user_id=? ORDER BY id DESC LIMIT 100',[$u['id']]);if(!$os):?><div class="empty">You haven't placed an order yet.</div><?php endif;foreach($os as $o):?><article class="notice-item"><div><strong><?=e($o['order_number'])?></strong><p><?=money($o['total_paise'])?> · <?=e(stateLabel($o['status']))?></p><small><?=e($o['created_at'])?> UTC</small></div><a class="textlink" href="/?page=order&number=<?=e($o['order_number'])?>">Details</a></article><?php endforeach;?></div><?php break;
+ $loyalty=userLoyaltySummary($u);
+ ?><h1>Welcome, <?=e($u['name'])?></h1>
+ <div class="loyalty-banner">
+  <div><span class="eyebrow">ZillZill Rewards · <?=e($loyalty['tier'])?></span><strong><?=$loyalty['points']?> points</strong><p class="small">Earn 1 point per ₹100 on delivered orders.</p></div>
+  <div class="loyalty-ref"><span class="small">Your referral code</span><code><?=e($loyalty['ref_code'])?></code></div>
+ </div>
+ <div class="account-links"><a class="btn light" href="/?page=wishlist">Wishlist</a><a class="btn light" href="/?page=addresses">Addresses</a><a class="btn light" href="/?page=edit-profile">Edit profile</a><a class="btn light" href="/?page=change-password">Change password</a><a class="btn light" href="/?page=tickets">Support tickets</a><a class="btn light" href="/?page=notifications">Notifications</a><?php if($u['role']==='admin'):?><a class="btn" href="/admin/index.php">Admin control panel</a><?php endif;?><form method="post"><?php action('logout')?><button class="btn light">Sign out</button></form></div><div id="orders"><h2>Your orders</h2><?php $os=all('SELECT * FROM orders WHERE user_id=? ORDER BY id DESC LIMIT 100',[$u['id']]);if(!$os):?><div class="empty">You haven't placed an order yet.</div><?php endif;foreach($os as $o):?><article class="notice-item"><div><strong><?=e($o['order_number'])?></strong><p><?=money($o['total_paise'])?> · <?=e(stateLabel($o['status']))?></p><small><?=e($o['created_at'])?> UTC</small></div><a class="textlink" href="/?page=order&number=<?=e($o['order_number'])?>">Details</a></article><?php endforeach;?></div><?php break;
 case 'edit-profile':
  ?><div class="auth"><h1>Edit profile</h1><form class="formbox" method="post"><?php action('profile');field('name','Full name',$u['name'],'text',true,120);?><p>Email: <?=e($u['email'])?></p><button class="btn">Save profile</button></form><?php if(one('SELECT email FROM subscribers WHERE email=?',[$u['email']])):?><form method="post"><?php action('unsubscribe')?><button class="linkbutton">Unsubscribe from mailing list</button></form><?php endif;?><p><a class="textlink" href="/?page=account">Back to account</a> · <a class="textlink" href="/?page=change-password">Change password</a></p></div><?php break;
 case 'change-password':
@@ -746,7 +888,7 @@ case 'change-password':
  ?><div class="auth"><h1>Change password</h1><?php if($pwPending):?><form class="formbox" method="post" id="password-otp"><?php action('profile_pw_verify');?><h3>Confirm password change</h3><p class="small">Enter the 6-digit verification code sent to <strong><?=e($u['email'])?></strong>.</p><label>Verification code (6 digits)<input name="otp" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required placeholder="000000"></label><button class="btn">Verify &amp; update password</button></form><div class="account-links"><form method="post"><?php action('profile_pw_resend');?><button class="btn light">Resend code</button></form><form method="post"><?php action('profile_pw_cancel');?><button class="linkbutton">Cancel</button></form></div><?php else:?><form class="formbox" method="post"><?php action('profile_pw_change');field('current','Current password','','password',true,72);field('password','New password (12–72 characters)','','password',true,72);field('password_confirm','Confirm new password','','password',true,72);?><p class="small">A 6-digit verification code will be sent to <strong><?=e($u['email'])?></strong> to confirm the change.</p><button class="btn">Send verification code</button></form><?php endif;?><p><a class="textlink" href="/?page=account">Back to account</a> · <a class="textlink" href="/?page=edit-profile">Edit profile</a></p></div><?php break;
 case 'addresses': addressBookPage($u);break;
 case 'wishlist':
- ?><h1>Your wishlist</h1><?php $ps=all('SELECT p.* FROM wishlist w JOIN products p ON p.id=w.product_id JOIN categories c ON p.category_id=c.id WHERE w.user_id=? AND p.active=1 AND c.active=1',[$u['id']]);if(!$ps):?><div class="empty">Nothing saved yet.</div><?php else:?><div class="products"><?php foreach($ps as $x)productCard($x);?></div><?php endif;break;
+ ?><h1>Your wishlist</h1><?php $ps=all('SELECT p.* FROM wishlist w JOIN products p ON p.id=w.product_id JOIN categories c ON p.category_id=c.id WHERE w.user_id=? AND p.active=1 AND c.active=1',[$u['id']]);if(!$ps):?><div class="empty">Nothing saved yet.</div><?php else:?><div class="products"><?php foreach($ps as $x):?><div class="wish-card-wrap"><?php productCard($x);?><form method="post" class="wish-remove-form"><?php action('wish')?><input type="hidden" name="id" value="<?=(int)$x['id']?>"><input type="hidden" name="return_to" value="/?page=wishlist"><button type="submit" class="btn light wish-remove-btn">Remove</button></form></div><?php endforeach;?></div><?php endif;break;
 case 'notifications': notificationsList($u);break;
 case 'order':
  $ordNum=strtoupper(trim((string)($_GET['number']??'')));
@@ -763,8 +905,113 @@ case 'order':
   </form>
   <?php if(!$u):?><p><a class="textlink" href="/?page=login">Sign in to view all account orders</a></p><?php endif;?>
  </div>
- <?php break;endif;?>
- <h1>Order <?=e($o['order_number'])?></h1><div class="two-col"><div><div class="notice-item"><div><strong>Status: <?=e(stateLabel($o['status']))?></strong><p>Cash on delivery · <?=e(stateLabel($o['payment_status']))?></p><?php if($o['tracking']):?><p>Tracking: <?=e($o['tracking'])?></p><?php endif;?></div></div><?php foreach(all('SELECT * FROM order_items WHERE order_id=?',[$o['id']]) as $i):?><article class="notice-item"><div><strong><?=e($i['product_name'])?></strong><p><?=e($i['size'])?> · <?=e($i['sku'])?> · Qty <?=$i['quantity']?></p></div><strong><?=money($i['quantity']*$i['price_paise'])?></strong></article><?php endforeach;?></div><aside class="summary"><h2>Order details</h2><p><?=e($o['customer_name'])?></p><p><?=e($o['email'])?></p><p><?=e($o['address'])?></p><p><?=e($o['phone'])?></p><p>Subtotal: <?=money($o['subtotal_paise'])?></p><p>Shipping: <?=money($o['shipping_paise'])?></p><h3>Total: <?=money($o['total_paise'])?></h3><p><a class="textlink" href="/?page=contact&amp;order=<?=rawurlencode($o['order_number'])?>">Need help with this order?</a></p></aside></div><?php break;
+ <?php break;endif;
+ $orderItems=all('SELECT * FROM order_items WHERE order_id=?',[$o['id']]);
+ $trackInfo=courierTrackingInfo($o['tracking']??'',$o['status']);
+ $retReqs=orderReturnRequests((int)$o['id']);
+ ?>
+ <div class="section-head">
+  <h1>Order <?=e($o['order_number'])?></h1>
+  <a class="btn light" href="/?page=invoice&amp;number=<?=rawurlencode($o['order_number'])?>">Download / print invoice</a>
+ </div>
+ <div class="two-col">
+  <div>
+   <div class="notice-item">
+    <div>
+     <strong>Status: <?=e(stateLabel($o['status']))?></strong>
+     <p>Cash on delivery · <?=e(stateLabel($o['payment_status']))?></p>
+     <?php if($trackInfo['has_tracking']):?>
+      <p>Courier tracking: <strong><?=e($trackInfo['text'])?></strong> · <a class="textlink" href="<?=e($trackInfo['url'])?>" target="_blank" rel="noopener">Track shipment &rarr;</a></p>
+     <?php elseif($trackInfo['pending']):?>
+      <p class="small"><?=e($trackInfo['text'])?></p>
+     <?php endif;?>
+    </div>
+   </div>
+   <?php foreach($orderItems as $i):?>
+    <article class="notice-item"><div><strong><?=e($i['product_name'])?></strong><p><?=e($i['size'])?> · <?=e($i['sku'])?> · Qty <?=$i['quantity']?></p></div><strong><?=money($i['quantity']*$i['price_paise'])?></strong></article>
+   <?php endforeach;?>
+
+   <?php if($retReqs):?>
+   <div class="order-returns-box">
+    <h3>Return &amp; exchange requests</h3>
+    <?php foreach($retReqs as $rr):?>
+     <article class="notice-item"><div><strong><?=e(ucfirst($rr['request_type']))?> · <?=e($rr['item_name'])?> (<?=e($rr['item_size'])?>)</strong><p><?=e($rr['reason'])?><?=$rr['new_size']!==''?' · Requested size: '.e($rr['new_size']):''?></p><small>Status: <?=e(stateLabel($rr['status']))?> · <?=e(substr((string)$rr['created_at'],0,10))?></small></div></article>
+    <?php endforeach;?>
+   </div>
+   <?php endif;?>
+
+   <?php if($o['status']==='delivered'):?>
+   <details class="order-returns-box">
+    <summary class="btn light">Request a return or exchange (7-day window)</summary>
+    <form method="post" class="formbox">
+     <?php action('return_request')?>
+     <input type="hidden" name="order_number" value="<?=e($o['order_number'])?>">
+     <label>Request type<select name="request_type" required><option value="exchange">Size exchange</option><option value="return">Return for refund</option></select></label>
+     <label>Select item<select name="item_label" required><?php foreach($orderItems as $i):?><option value="<?=e($i['product_name'].'|'.$i['size'])?>"><?=e($i['product_name'])?> (<?=e($i['size'])?>)</option><?php endforeach;?></select></label>
+     <?php field('new_size','Preferred replacement size (for exchanges only)','','text',false,80);?>
+     <label>Reason<select name="reason" required><option value="Size too small">Size too small</option><option value="Size too large">Size too large</option><option value="Item damaged or defective">Item damaged or defective</option><option value="Different from description">Different from description</option><option value="Changed my mind">Changed my mind</option></select></label>
+     <label>Additional notes<textarea name="notes" maxlength="1000" placeholder="Optional details for pickup or exchange..."></textarea></label>
+     <button type="submit" class="btn">Submit request</button>
+    </form>
+   </details>
+   <?php endif;?>
+  </div>
+  <aside class="summary">
+   <h2>Order details</h2>
+   <p><?=e($o['customer_name'])?></p>
+   <p><?=e($o['email'])?></p>
+   <p><?=e($o['address'])?></p>
+   <p><?=e($o['phone'])?></p>
+   <p>Subtotal: <?=money($o['subtotal_paise'])?></p>
+   <p>Shipping: <?=money($o['shipping_paise'])?></p>
+   <h3>Total: <?=money($o['total_paise'])?></h3>
+   <p><a class="textlink" href="/?page=contact&amp;order=<?=rawurlencode($o['order_number'])?>">Need help with this order?</a></p>
+  </aside>
+ </div><?php break;
+
+case 'invoice':
+ $ordNum=strtoupper(trim((string)($_GET['number']??'')));
+ $o=$ordNum!==''?one('SELECT * FROM orders WHERE order_number=?',[$ordNum]):null;
+ if(!$o||!canViewGuestOrder($o,$u)):?><h1>Invoice unavailable</h1><p>Sign in or verify your order number to view this invoice.</p><a class="btn" href="/?page=order">Track order</a><?php break;endif;
+ $invItems=all('SELECT * FROM order_items WHERE order_id=?',[$o['id']]);
+ ?>
+ <div class="invoice-sheet">
+  <div class="invoice-head">
+   <div>
+    <div class="eyebrow">Tax Invoice / Order Receipt</div>
+    <h1>ZillZill Clothes</h1>
+    <p class="small">India · Cash on Delivery Order</p>
+   </div>
+   <div class="invoice-meta">
+    <p><strong>Invoice #:</strong> <?=e($o['order_number'])?></p>
+    <p><strong>Date:</strong> <?=e(substr((string)$o['created_at'],0,10))?></p>
+    <p><strong>Status:</strong> <?=e(stateLabel($o['status']))?></p>
+    <button type="button" class="btn no-print" data-print-invoice>Download / Print PDF</button>
+   </div>
+  </div>
+  <div class="invoice-bill">
+   <strong>Billed &amp; shipped to</strong>
+   <p><?=e($o['customer_name'])?></p>
+   <p><?=e($o['address'])?></p>
+   <p><?=e($o['phone'])?> · <?=e($o['email'])?></p>
+  </div>
+  <div class="table-scroll">
+   <table class="admin-table">
+    <thead><tr><th>Item</th><th>SKU</th><th>Size</th><th>Qty</th><th>Unit price</th><th>Line total</th></tr></thead>
+    <tbody>
+     <?php foreach($invItems as $it):?>
+     <tr><td><?=e($it['product_name'])?></td><td><?=e($it['sku'])?></td><td><?=e($it['size'])?></td><td><?=(int)$it['quantity']?></td><td><?=money($it['price_paise'])?></td><td><?=money($it['quantity']*$it['price_paise'])?></td></tr>
+     <?php endforeach;?>
+    </tbody>
+   </table>
+  </div>
+  <div class="invoice-totals">
+   <p><span>Subtotal</span><strong><?=money($o['subtotal_paise'])?></strong></p>
+   <p><span>Shipping</span><strong><?=money($o['shipping_paise'])?></strong></p>
+   <p class="invoice-grand"><span>Grand Total (incl. taxes)</span><strong><?=money($o['total_paise'])?></strong></p>
+  </div>
+  <p class="small">Returns &amp; exchanges are accepted within 7 days of delivery for unworn items with original tags intact.</p>
+ </div><?php break;
 case 'about':?><h1>Our story</h1><section class="split"><img src="/assets/story.webp" alt="ZillZill collection"><div class="split-copy"><h2>Made for the way you live.</h2><p>ZillZill Clothes brings together everyday styles and accessories. Explore our collection and contact us for more information.</p></div></section><?php break;
 case 'contact':
  $prefillOrder=strtoupper(substr(trim((string)($_GET['order']??'')),0,40));?>
@@ -856,7 +1103,20 @@ case 'ticket':
    </aside>
   </div>
  <?php endif; break;
-case 'policy':?><h1>Shipping and returns</h1><div class="copy"><p><?=nl2br(e(setting('policy')))?></p><p>Shipping fee: <?=money(setting('shipping_paise','0'))?>. Payment by cash on delivery.</p></div><?php break;
+case 'policy':?>
+ <h1>Shipping and returns</h1>
+ <div class="copy">
+  <?php if(trim((string)setting('policy'))!==''):?><p><?=nl2br(e(setting('policy')))?></p><?php endif;?>
+  <h2>Shipping &amp; delivery</h2>
+  <p>Orders across India typically arrive within <strong>2–4 business days</strong> in metro cities and <strong>3–7 business days</strong> across other PIN codes. Current shipping fee: <strong><?=money(setting('shipping_paise','0'))?></strong>. Payment is via Cash on Delivery.</p>
+  <h2>Easy 7-day returns &amp; exchanges</h2>
+  <p>You can request a <strong>return or size exchange within 7 days of delivery</strong> directly from your <a class="textlink" href="/?page=order">Order Tracking</a> page (or via <a class="textlink" href="/?page=contact">Contact &amp; support</a>).</p>
+  <ul>
+   <li>Items must be unworn, unwashed, and returned with original tags and packaging intact.</li>
+   <li><strong>Exchanges:</strong> Subject to size availability; replacement ships once the original item is picked up.</li>
+   <li><strong>Refunds (COD orders):</strong> Issued to your bank account or UPI ID within <strong>5–7 business days</strong> after quality inspection.</li>
+  </ul>
+ </div><?php break;
 case 'privacy':?><h1>Privacy</h1><div class="copy"><p><?=nl2br(e(setting('privacy')))?></p><a class="textlink" href="/?page=contact">Contact the store</a></div><?php break;
 default:?><h1>Page not found</h1><a class="btn" href="/">Back home</a><?php endswitch;?></div><?php endif;?>
 </main><?php foot();?>

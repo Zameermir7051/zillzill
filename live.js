@@ -88,17 +88,21 @@
   });
  }
 
- // 2. Size-specific Availability + Back-in-Stock Toggle
+ // 2. Size-specific Availability + Back-in-Stock Toggle + Sticky Mobile CTA
  const sizeSel=document.querySelector('[data-size-selector]');
  if(sizeSel){
   const pills=Array.from(sizeSel.querySelectorAll('[data-size-pill]'));
   const stockEl=document.getElementById('pdp-stock-status');
   const addForm=document.getElementById('pdp-add-form');
+  const addBtn=document.getElementById('pdp-add-btn');
   const sizeInput=document.getElementById('pdp-size-input');
   const qtyInput=document.getElementById('pdp-qty-input');
   const bisBox=document.getElementById('pdp-bis-box');
   const bisSizeLabel=document.getElementById('pdp-bis-size-label');
   const bisSizeInput=document.getElementById('pdp-bis-size-input');
+  const stickySize=document.getElementById('pdp-sticky-size');
+  const stickyCta=document.getElementById('pdp-sticky-cta');
+  let selectedStock=sizeInput&&sizeInput.value?(Number(pills.find(p=>p.dataset.size===sizeInput.value)?.dataset.stock)||0):-1;
 
   pills.forEach(pill=>pill.addEventListener('click',()=>{
    pills.forEach(p=>{p.classList.remove('is-selected');p.setAttribute('aria-checked','false');});
@@ -106,6 +110,7 @@
    pill.setAttribute('aria-checked','true');
    const sz=pill.dataset.size||'';
    const st=Number(pill.dataset.stock)||0;
+   selectedStock=st;
    if(sizeInput)sizeInput.value=sz;
    if(bisSizeLabel)bisSizeLabel.textContent=sz;
    if(bisSizeInput)bisSizeInput.value=sz;
@@ -116,9 +121,47 @@
     else if(st<=3){stockEl.classList.add('is-low');stockEl.textContent='Hurry — only '+st+' left in size '+sz+'.';}
     else{stockEl.classList.add('is-in');stockEl.textContent='In stock ('+st+' available in size '+sz+') · Ready to ship';}
    }
+   if(addBtn)addBtn.disabled=(st<=0);
    if(addForm)addForm.hidden=(st<=0);
    if(bisBox)bisBox.hidden=(st>0);
+   if(stickySize)stickySize.textContent='Size '+sz+(st<=0?' (Out)':'');
+   if(stickyCta)stickyCta.textContent=st<=0?'Notify me':'Add to bag';
   }));
+
+  if(addForm){
+   addForm.addEventListener('submit',e=>{
+    const sz=(sizeInput?.value||'').trim();
+    if(!sz){
+     e.preventDefault();
+     if(stockEl){stockEl.classList.remove('is-in','is-low');stockEl.classList.add('is-out');stockEl.textContent='Please select a size first.';}
+     sizeSel.scrollIntoView({behavior:'smooth',block:'center'});
+     if(pills[0])pills[0].focus();
+     return;
+    }
+    if(selectedStock<=0){
+     e.preventDefault();
+     if(addBtn)addBtn.disabled=true;
+     if(bisBox){bisBox.hidden=false;bisBox.scrollIntoView({behavior:'smooth',block:'center'});}
+    }
+   });
+  }
+
+  if(stickyCta){
+   stickyCta.addEventListener('click',()=>{
+    const sz=(sizeInput?.value||'').trim();
+    if(!sz){
+     if(stockEl){stockEl.classList.remove('is-in','is-low');stockEl.classList.add('is-out');stockEl.textContent='Please select a size first.';}
+     sizeSel.scrollIntoView({behavior:'smooth',block:'center'});
+     if(pills[0])pills[0].focus();
+     return;
+    }
+    if(selectedStock<=0){
+     if(bisBox){bisBox.hidden=false;bisBox.scrollIntoView({behavior:'smooth',block:'center'});bisBox.querySelector('input[type="email"]')?.focus();}
+     return;
+    }
+    if(addForm){if(typeof addForm.requestSubmit==='function')addForm.requestSubmit();else addForm.submit();}
+   });
+  }
  }
 
  // 3. Size Chart Modal & Unit Toggle
@@ -134,16 +177,28 @@
   scModal.querySelectorAll('[data-unit-table]').forEach(t=>{t.hidden=t.dataset.unitTable!==unit;});
  }));
 
- // 4. PIN Code Delivery Checker
+ // 4. PIN Code Delivery Checker (PDP + Checkout live delivery date)
+ const pinRe=/^[1-9][0-9]{5}$/;
  const pinForm=document.querySelector('[data-pin-form]');
  if(pinForm){
+  const pinInput=pinForm.querySelector('input[name="pin"]');
   const resEl=document.querySelector('[data-pin-result]');
+  if(pinInput&&resEl){
+   pinInput.addEventListener('input',()=>{
+    resEl.hidden=true;resEl.classList.remove('is-error');resEl.textContent='';
+   });
+  }
   pinForm.addEventListener('submit',async e=>{
    e.preventDefault();
-   const pin=(pinForm.querySelector('input[name="pin"]')?.value||'').trim();
+   const pin=(pinInput?.value||'').trim();
    const sub=pinForm.dataset.subtotal||'0';
    if(!resEl)return;
    resEl.hidden=false;resEl.classList.remove('is-error');
+   if(!pinRe.test(pin)){
+    resEl.classList.add('is-error');
+    resEl.textContent='Please enter a valid 6-digit Indian PIN code (cannot start with 0).';
+    return;
+   }
    resEl.textContent='Checking delivery availability...';
    try{
     const r=await fetch('/api.php?action=pincode&pin='+encodeURIComponent(pin)+'&subtotal='+encodeURIComponent(sub),{credentials:'same-origin'});
@@ -151,6 +206,39 @@
     if(!d.ok){resEl.classList.add('is-error');resEl.textContent=d.error||'Invalid PIN code.';return;}
     resEl.innerHTML='<div class="pdp-pin-ok"><strong>✓ Delivery to '+esc(d.pin)+' ('+esc(d.zone)+')</strong><span>Estimated delivery: <b>'+esc(d.eta)+'</b> · '+esc(d.speed)+'</span><div class="pdp-pin-meta"><span>• '+esc(d.cod_text)+'</span><span>• '+esc(d.shipping)+'</span><span>• '+esc(d.returns)+'</span></div></div>';
    }catch(_){resEl.classList.add('is-error');resEl.textContent='Could not check PIN code right now. Please try again.';}
+  });
+ }
+
+ const chkPin=document.querySelector('[data-checkout-pin]');
+ if(chkPin){
+  const etaBox=document.getElementById('checkout-eta-box');
+  const sumEta=document.getElementById('checkout-summary-eta');
+  let chkPinReq=0;
+  chkPin.addEventListener('input',async()=>{
+   const pin=chkPin.value.trim();
+   if(!etaBox)return;
+   if(pin.length<6){
+    etaBox.hidden=true;etaBox.classList.remove('is-error');etaBox.textContent='';
+    if(sumEta)sumEta.textContent='Enter your 6-digit PIN for delivery date';
+    return;
+   }
+   if(!pinRe.test(pin)){
+    etaBox.hidden=false;etaBox.classList.add('is-error');
+    etaBox.textContent='Invalid PIN code — Indian PIN codes must be 6 digits and start with 1–9.';
+    if(sumEta)sumEta.textContent='Enter a valid 6-digit Indian PIN';
+    return;
+   }
+   const reqId=++chkPinReq;
+   etaBox.hidden=false;etaBox.classList.remove('is-error');
+   etaBox.textContent='Checking estimated delivery date...';
+   try{
+    const r=await fetch('/api.php?action=pincode&pin='+encodeURIComponent(pin)+'&subtotal='+encodeURIComponent(chkPin.dataset.subtotal||'0'),{credentials:'same-origin'});
+    const d=await r.json();
+    if(reqId!==chkPinReq)return;
+    if(!d.ok){etaBox.classList.add('is-error');etaBox.textContent=d.error||'Invalid PIN code.';return;}
+    etaBox.innerHTML='<strong>Estimated delivery: '+esc(d.eta)+'</strong> <span>('+esc(d.zone)+' · '+esc(d.speed)+')</span>';
+    if(sumEta)sumEta.textContent='Est. delivery: '+d.eta;
+   }catch(_){if(reqId===chkPinReq){etaBox.hidden=true;}}
   });
  }
 
@@ -194,11 +282,11 @@
     const d=await r.json();
     if(!d.ok||!d.product){qvBody.innerHTML='<div class="qv-loading">Product unavailable.</div>';return;}
     const p=d.product;
-    const firstAvail=p.sizes.find(s=>s.stock>0)||p.sizes[0]||{size:'One Size',stock:0};
+    const firstAvail=p.sizes.length===1?p.sizes[0]:{size:'',stock:-1};
     const thumbsHtml=p.images.length>1?'<div class="qv-thumbs">'+p.images.map((im,i)=>'<button type="button" class="qv-thumb'+(i===0?' is-active':'')+'" data-qv-thumb="'+i+'" data-src="'+esc(im.url)+'"><img src="'+esc(im.url)+'" alt=""></button>').join('')+'</div>':'';
     const sizesHtml=p.sizes.map(s=>'<button type="button" class="size-pill'+(s.size===firstAvail.size?' is-selected':'')+(s.stock<=0?' is-oos':'')+(s.status==='low'?' is-low':'')+'" data-qv-size="'+esc(s.size)+'" data-qv-stock="'+s.stock+'"><span class="size-pill-code">'+esc(s.size)+'</span>'+(s.stock<=0?'<span class="size-pill-sub">Out</span>':(s.status==='low'?'<span class="size-pill-sub">'+s.stock+' left</span>':''))+'</button>').join('');
     const ratingHtml=p.rating&&p.rating.count>0?'<div class="small">★ '+esc(p.rating.avg)+' ('+p.rating.count+' reviews)</div>':'';
-    qvBody.innerHTML='<div class="qv-grid"><div><img class="qv-main-img" id="qv-main-img" src="'+esc(p.images[0]?.url||'')+'" alt="'+esc(p.name)+'">'+thumbsHtml+'</div><div class="qv-info"><div class="eyebrow">'+esc(p.sku)+'</div><h2 id="qv-title">'+esc(p.name)+'</h2>'+ratingHtml+'<div class="pdp-price-row"><span class="price">'+esc(p.price)+'</span>'+(p.compare?'<del>'+esc(p.compare)+'</del>':'')+(p.discount>=5?'<span class="pdp-discount-badge">'+p.discount+'% OFF</span>':'')+'</div><div class="small">Colour: '+esc(p.color)+'</div><p class="qv-desc">'+esc(p.description.slice(0,180))+(p.description.length>180?'...':'')+'</p><div class="size-pill-grid">'+sizesHtml+'</div><p class="pdp-stock-status '+(firstAvail.stock<=0?'is-out':(firstAvail.stock<=3?'is-low':'is-in'))+'" id="qv-stock-msg">'+(firstAvail.stock<=0?'Out of stock in '+esc(firstAvail.size):(firstAvail.stock<=3?'Only '+firstAvail.stock+' left in '+esc(firstAvail.size):'In stock · Ready to ship'))+'</p><form method="post" action="/" class="qv-actions"><input type="hidden" name="csrf" value="'+esc(csrfToken)+'"><input type="hidden" name="action" value="add"><input type="hidden" name="id" value="'+p.id+'"><input type="hidden" name="qty" value="1"><input type="hidden" name="size" id="qv-size-input" value="'+esc(firstAvail.size)+'"><button type="submit" class="btn" id="qv-add-btn"'+(firstAvail.stock<=0?' disabled':'')+'>Add to bag</button><a class="btn light" href="'+esc(p.url)+'">View full details</a></form></div></div>';
+    qvBody.innerHTML='<div class="qv-grid"><div><img class="qv-main-img" id="qv-main-img" src="'+esc(p.images[0]?.url||'')+'" alt="'+esc(p.name)+'">'+thumbsHtml+'</div><div class="qv-info"><div class="eyebrow">'+esc(p.sku)+'</div><h2 id="qv-title">'+esc(p.name)+'</h2>'+ratingHtml+'<div class="pdp-price-row"><span class="price">'+esc(p.price)+'</span>'+(p.compare?'<del>'+esc(p.compare)+'</del>':'')+(p.discount>=5?'<span class="pdp-discount-badge">'+p.discount+'% OFF</span>':'')+'</div><div class="small">Colour: '+esc(p.color)+'</div><p class="qv-desc">'+esc(p.description.slice(0,180))+(p.description.length>180?'...':'')+'</p><div class="size-pill-grid">'+sizesHtml+'</div><p class="pdp-stock-status '+(firstAvail.stock<=0?'is-out':(firstAvail.stock<=3?'is-low':'is-in'))+'" id="qv-stock-msg">'+(firstAvail.size===''?'Select a size to check availability.':(firstAvail.stock<=0?'Out of stock in '+esc(firstAvail.size):(firstAvail.stock<=3?'Only '+firstAvail.stock+' left in '+esc(firstAvail.size):'In stock · Ready to ship')))+'</p><form method="post" action="/" class="qv-actions"><input type="hidden" name="csrf" value="'+esc(csrfToken)+'"><input type="hidden" name="action" value="add"><input type="hidden" name="id" value="'+p.id+'"><input type="hidden" name="qty" value="1"><input type="hidden" name="size" id="qv-size-input" value="'+esc(firstAvail.size)+'"><button type="submit" class="btn" id="qv-add-btn"'+(firstAvail.stock<=0?' disabled':'')+'>'+(firstAvail.size===''?'Select a size':'Add to bag')+'</button><a class="btn light" href="'+esc(p.url)+'">View full details</a></form></div></div>';
 
     qvBody.querySelectorAll('[data-qv-thumb]').forEach(t=>t.addEventListener('click',()=>{
      const mi=document.getElementById('qv-main-img');if(mi)mi.src=t.dataset.src||'';
@@ -208,7 +296,7 @@
      qvBody.querySelectorAll('[data-qv-size]').forEach(x=>x.classList.toggle('is-selected',x===sp));
      const sz=sp.dataset.qvSize||'';const st=Number(sp.dataset.qvStock)||0;
      const si=document.getElementById('qv-size-input');if(si)si.value=sz;
-     const btn=document.getElementById('qv-add-btn');if(btn)btn.disabled=(st<=0);
+     const btn=document.getElementById('qv-add-btn');if(btn){btn.disabled=(st<=0);btn.textContent=st<=0?'Out of stock':'Add to bag';}
      const msg=document.getElementById('qv-stock-msg');
      if(msg){msg.classList.remove('is-in','is-low','is-out');msg.classList.add(st<=0?'is-out':(st<=3?'is-low':'is-in'));msg.textContent=st<=0?'Out of stock in '+sz:(st<=3?'Only '+st+' left in '+sz:'In stock · Ready to ship');}
     }));
@@ -248,4 +336,74 @@
    shelf.hidden=false;
   }catch(_){}
  });
+
+ // 8. Accessible Modal Focus Trap (Filter, Quick View, Size Chart, Lightbox)
+ const focusableSel='a[href],button:not([disabled]),input:not([disabled]):not([type="hidden"]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+ const modalIds=['cat-filter-modal','qv-modal','size-chart-modal','pdp-lightbox'];
+ let lastTrigger=null;
+ const getOpenModal=()=>modalIds.map(id=>document.getElementById(id)).find(el=>el&&!el.hidden)||null;
+ document.addEventListener('click',e=>{
+  if(e.target.closest('[data-filter-open],[data-quickview],[data-sizechart-open],[data-lightbox-open]')){
+   lastTrigger=document.activeElement;
+   setTimeout(()=>{
+    const m=getOpenModal();
+    if(m){const f=m.querySelector(focusableSel);if(f)f.focus();}
+   },40);
+  }
+ });
+ document.addEventListener('keydown',e=>{
+  const m=getOpenModal();
+  if(!m)return;
+  if(e.key==='Escape'&&lastTrigger&&typeof lastTrigger.focus==='function'){
+   setTimeout(()=>{if(!getOpenModal())lastTrigger.focus();},20);
+   return;
+  }
+  if(e.key!=='Tab')return;
+  const items=Array.from(m.querySelectorAll(focusableSel)).filter(el=>el.offsetParent!==null);
+  if(!items.length)return;
+  const first=items[0],last=items[items.length-1];
+  if(e.shiftKey){
+   if(document.activeElement===first||!m.contains(document.activeElement)){e.preventDefault();last.focus();}
+  }else{
+   if(document.activeElement===last||!m.contains(document.activeElement)){e.preventDefault();first.focus();}
+  }
+ });
+
+ // 9. Live Search Autocomplete & Spelling Suggestions + Printable Invoice
+ document.querySelectorAll('[data-search-autocomplete]').forEach(inp=>{
+  const box=document.getElementById(inp.dataset.searchAutocomplete||'');
+  if(!box)return;
+  let timer=null,reqSeq=0;
+  const hide=()=>{box.hidden=true;box.innerHTML='';};
+  inp.addEventListener('input',()=>{
+   const q=inp.value.trim();
+   clearTimeout(timer);
+   if(q.length<2){hide();return;}
+   timer=setTimeout(async()=>{
+    const id=++reqSeq;
+    try{
+     const r=await fetch('/api.php?action=suggest&q='+encodeURIComponent(q),{credentials:'same-origin'});
+     const d=await r.json();
+     if(id!==reqSeq||!d.ok)return;
+     const parts=[];
+     if(d.suggestion){
+      parts.push('<div class="suggest-dym">Did you mean <a href="/?page=shop&q='+encodeURIComponent(d.suggestion)+'"><strong>'+esc(d.suggestion)+'</strong></a>?</div>');
+     }
+     if(d.categories&&d.categories.length){
+      parts.push('<div class="suggest-cats">'+d.categories.map(c=>'<a class="suggest-cat-pill" href="'+esc(c.url)+'">'+esc(c.label)+'</a>').join('')+'</div>');
+     }
+     if(d.items&&d.items.length){
+      parts.push('<div class="suggest-items">'+d.items.map(it=>'<a class="suggest-item" href="'+esc(it.url)+'"><img src="'+esc(it.image)+'" alt=""><div><strong>'+esc(it.name)+'</strong><span>'+esc(it.color)+' · '+esc(it.price)+'</span></div></a>').join('')+'</div>');
+     }
+     if(!parts.length){hide();return;}
+     box.innerHTML=parts.join('');
+     box.hidden=false;
+    }catch(_){hide();}
+   },180);
+  });
+  document.addEventListener('click',e=>{if(!box.hidden&&!box.contains(e.target)&&e.target!==inp)hide();});
+  inp.addEventListener('keydown',e=>{if(e.key==='Escape')hide();});
+ });
+
+ document.querySelectorAll('[data-print-invoice]').forEach(btn=>btn.addEventListener('click',()=>window.print()));
 })();

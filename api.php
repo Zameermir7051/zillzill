@@ -45,6 +45,12 @@ try {
    echo json_encode(['ok'=>true,'items'=>$out],JSON_UNESCAPED_UNICODE);
    exit;
 
+  case 'suggest':
+   $q=trim((string)($_GET['q']??''));
+   $res=searchAutocomplete($q,6);
+   echo json_encode(['ok'=>true]+$res,JSON_UNESCAPED_UNICODE);
+   exit;
+
   default:
    http_response_code(400);
    echo json_encode(['ok'=>false,'error'=>'Unknown action.']);

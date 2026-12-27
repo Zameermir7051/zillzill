@@ -56,6 +56,37 @@ function ensureStorefrontFeaturesSchema(): void {
    }
   }
 
+  $db->exec("CREATE TABLE IF NOT EXISTS return_requests (
+   id INT AUTO_INCREMENT PRIMARY KEY,
+   order_id INT NOT NULL,
+   order_number VARCHAR(40) NOT NULL,
+   item_name VARCHAR(160) NOT NULL DEFAULT '',
+   item_size VARCHAR(80) NOT NULL DEFAULT '',
+   request_type VARCHAR(20) NOT NULL DEFAULT 'return',
+   new_size VARCHAR(80) NOT NULL DEFAULT '',
+   reason VARCHAR(160) NOT NULL DEFAULT '',
+   notes TEXT NOT NULL,
+   email VARCHAR(254) NOT NULL DEFAULT '',
+   status VARCHAR(32) NOT NULL DEFAULT 'requested',
+   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+   INDEX idx_return_requests_order (order_id, id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+  $db->exec("CREATE TABLE IF NOT EXISTS price_drop_alerts (
+   id INT AUTO_INCREMENT PRIMARY KEY,
+   product_id INT NOT NULL,
+   email VARCHAR(254) NOT NULL,
+   baseline_paise INT NOT NULL DEFAULT 0,
+   notified_at TIMESTAMP NULL DEFAULT NULL,
+   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+   UNIQUE KEY uniq_pd_alert (product_id, email)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+  if(setting('storefront_qa_fixes_v1')!=='1'){
+   fixOrphanedSubcategoryProducts();
+   setSetting('storefront_qa_fixes_v1','1');
+  }
+
   if(setting('storefront_features_v1')!=='1'){
    seedStorefrontFeaturesDemo();
    setSetting('storefront_features_v1','1');
@@ -568,4 +599,166 @@ function productQuickViewPayload(array $p): array {
   'sizes'=>$szStock,
   'rating'=>$stats,
  ];
+}
+
+function fixOrphanedSubcategoryProducts(): void {
+ try {
+  $parents=all("SELECT id,name FROM categories WHERE parent_id IS NULL AND active=1");
+  foreach($parents as $par){
+   $subs=all("SELECT id,name FROM categories WHERE parent_id=? AND active=1",[(int)$par['id']]);
+   if(!$subs)continue;
+   $menSub=null;$womenSub=null;
+   foreach($subs as $sc){
+    $sn=strtolower(trim((string)$sc['name']));
+    if($sn==='men')$menSub=(int)$sc['id'];
+    elseif($sn==='women')$womenSub=(int)$sc['id'];
+   }
+   if(!$menSub||!$womenSub)continue;
+   $orphans=all("SELECT id,name,description,sku FROM products WHERE category_id=?",[(int)$par['id']]);
+   foreach($orphans as $op){
+    $hay=strtolower((string)$op['name'].' '.(string)$op['description'].' '.(string)$op['sku']);
+    $isWomen=(bool)preg_match('/\b(women|woman|womens|ladies|lady|her|female|rose\s*gold|pearl|tote|clutch|satchel|mini\s*bag|scarf|earring|pendant|bracelet|bangle|heel|ballet|mule|floral)\b/i',$hay);
+    $isMen=(bool)preg_match('/\b(men|man|mens|him|male|gentleman|chronograph|diver|bifold|wallet|oxford|derby|brogue|loafer)\b/i',$hay);
+    $targetId=($isWomen&&!$isMen)?$womenSub:$menSub;
+    q("UPDATE products SET category_id=? WHERE id=?",[$targetId,(int)$op['id']]);
+   }
+  }
+ } catch(Throwable $ex) {
+  error_log('ZillZill fixOrphanedSubcategoryProducts: '.$ex->getMessage());
+ }
+}
+
+function suggestSearchQuery(string $query): ?string {
+ $q=strtolower(trim($query));
+ if($q===''||strlen($q)<3)return null;
+ static $vocab=null;
+ if($vocab===null){
+  $vocab=[
+   'sneakers','shoes','footwear','loafers','boots','sandals','heels','slides',
+   't-shirts','tshirts','shirts','overshirt','overshirts','jackets','hoodies',
+   'pants','trousers','chinos','cargo','denim','jeans','blazers','outerwear',
+   'tops','tees','knitwear','sweater','sweaters','cardigan','bottoms',
+   'watches','watch','chronograph','accessories','belt','belts','wallet','wallets','bag','bags','tote',
+   'jewellery','jewelry','necklace','pendant','earrings','ring','bracelet',
+   'men','women','black','white','olive','beige','camel','charcoal','navy','tan','brown','cotton','linen','leather','suede'
+  ];
+  try {
+   foreach(all("SELECT name FROM categories WHERE active=1") as $c){
+    foreach(preg_split('/[^a-z0-9-]+/i',strtolower((string)$c['name']))?:[] as $w){
+     if(strlen($w)>=3)$vocab[]=$w;
+    }
+   }
+   foreach(all("SELECT name,color FROM products WHERE active=1") as $p){
+    foreach(preg_split('/[^a-z0-9-]+/i',strtolower((string)$p['name'].' '.(string)$p['color']))?:[] as $w){
+     if(strlen($w)>=3)$vocab[]=$w;
+    }
+   }
+  } catch(Throwable $ex){}
+  $vocab=array_values(array_unique($vocab));
+ }
+ $tokens=preg_split('/\s+/',$q)?:[];
+ $changed=false;
+ $out=[];
+ foreach($tokens as $tok){
+  $clean=preg_replace('/[^a-z0-9-]/','',$tok)??'';
+  if(strlen($clean)<3||in_array($clean,$vocab,true)){$out[]=$tok;continue;}
+  $bestWord=null;$bestDist=99;
+  $maxDist=strlen($clean)<=5?1:2;
+  foreach($vocab as $w){
+   if(abs(strlen($w)-strlen($clean))>$maxDist)continue;
+   $d=levenshtein($clean,$w);
+   if($d>0&&$d<=$maxDist&&$d<$bestDist){
+    $bestDist=$d;$bestWord=$w;
+   }
+  }
+  if($bestWord!==null){$out[]=$bestWord;$changed=true;}
+  else{$out[]=$tok;}
+ }
+ if(!$changed)return null;
+ $suggested=implode(' ',$out);
+ return strtolower($suggested)!==$q?$suggested:null;
+}
+
+function searchAutocomplete(string $q,int $limit=6): array {
+ $q=substr(trim($q),0,80);
+ if(strlen($q)<2)return ['items'=>[],'categories'=>[],'suggestion'=>null];
+ $suggestion=suggestSearchQuery($q);
+ $like='%'.$q.'%';
+ $cats=all("SELECT c.id,c.name,c.slug,pc.name AS parent_name FROM categories c LEFT JOIN categories pc ON pc.id=c.parent_id WHERE c.active=1 AND (c.name LIKE ? OR pc.name LIKE ?) ORDER BY c.parent_id IS NOT NULL, c.name ASC LIMIT 4",[$like,$like]);
+ $catOut=[];
+ foreach($cats as $c){
+  $catOut[]=[
+   'label'=>!empty($c['parent_name'])?$c['parent_name'].' · '.$c['name']:$c['name'],
+   'url'=>'/?page=category&slug='.rawurlencode((string)$c['slug']),
+  ];
+ }
+ $prods=all("SELECT p.id,p.name,p.color,p.image,p.price_paise,p.stock FROM products p JOIN categories c ON c.id=p.category_id WHERE p.active=1 AND c.active=1 AND (p.name LIKE ? OR p.color LIKE ? OR p.description LIKE ? OR c.name LIKE ?) ORDER BY p.stock DESC, p.id DESC LIMIT ".$limit,[$like,$like,$like,$like]);
+ if(!$prods&&$suggestion){
+  $sLike='%'.$suggestion.'%';
+  $prods=all("SELECT p.id,p.name,p.color,p.image,p.price_paise,p.stock FROM products p JOIN categories c ON c.id=p.category_id WHERE p.active=1 AND c.active=1 AND (p.name LIKE ? OR p.color LIKE ? OR p.description LIKE ? OR c.name LIKE ?) ORDER BY p.stock DESC, p.id DESC LIMIT ".$limit,[$sLike,$sLike,$sLike,$sLike]);
+ }
+ $items=[];
+ foreach($prods as $p){
+  $items[]=[
+   'id'=>(int)$p['id'],
+   'name'=>(string)$p['name'],
+   'color'=>(string)$p['color'],
+   'image'=>(string)$p['image'],
+   'price'=>money((int)$p['price_paise']),
+   'stock'=>(int)$p['stock'],
+   'url'=>'/?page=product&id='.(int)$p['id'],
+  ];
+ }
+ return ['items'=>$items,'categories'=>$catOut,'suggestion'=>$suggestion];
+}
+
+function orderReturnRequests(int $orderId): array {
+ ensureStorefrontFeaturesSchema();
+ return all('SELECT * FROM return_requests WHERE order_id=? ORDER BY id DESC',[$orderId]);
+}
+
+function saveReturnRequest(int $orderId,string $orderNumber,string $itemName,string $itemSize,string $type,string $newSize,string $reason,string $notes,string $email): void {
+ ensureStorefrontFeaturesSchema();
+ q('INSERT INTO return_requests(order_id,order_number,item_name,item_size,request_type,new_size,reason,notes,email,status) VALUES (?,?,?,?,?,?,?,?,?,?)',
+  [$orderId,$orderNumber,$itemName,$itemSize,$type,$newSize,$reason,$notes,$email,'requested']);
+}
+
+function savePriceDropAlert(int $productId,string $email,int $baselinePaise): void {
+ ensureStorefrontFeaturesSchema();
+ q('INSERT INTO price_drop_alerts(product_id,email,baseline_paise,notified_at) VALUES (?,?,?,NULL) ON DUPLICATE KEY UPDATE baseline_paise=VALUES(baseline_paise), notified_at=NULL',
+  [$productId,$email,$baselinePaise]);
+}
+
+function courierTrackingInfo(?string $tracking,string $status): array {
+ $t=trim((string)$tracking);
+ if($t!==''){
+  $isUrl=(bool)preg_match('#^https?://#i',$t);
+  return [
+   'has_tracking'=>true,
+   'text'=>$t,
+   'url'=>$isUrl?$t:('https://www.17track.net/en#nums='.rawurlencode($t)),
+   'is_direct_url'=>$isUrl,
+   'pending'=>false,
+  ];
+ }
+ if($status==='shipped'){
+  return [
+   'has_tracking'=>false,
+   'text'=>'Tracking details pending from courier — your tracking number will appear here once scanned.',
+   'url'=>'',
+   'is_direct_url'=>false,
+   'pending'=>true,
+  ];
+ }
+ return ['has_tracking'=>false,'text'=>'','url'=>'','is_direct_url'=>false,'pending'=>false];
+}
+
+function userLoyaltySummary(array $u): array {
+ $uid=(int)$u['id'];
+ $spentPaise=(int)scalar("SELECT COALESCE(SUM(total_paise),0) FROM orders WHERE user_id=? AND status='delivered'",[$uid]);
+ $ordersCount=(int)scalar("SELECT COUNT(*) FROM orders WHERE user_id=? AND status='delivered'",[$uid]);
+ $points=(int)floor($spentPaise/10000);
+ $tier=$points>=250?'Gold Member':($points>=75?'Silver Member':'Classic Member');
+ $refCode='ZZ'.strtoupper(substr(hash('sha256','zillzill-ref-'.$uid),0,6));
+ return ['points'=>$points,'spent_paise'=>$spentPaise,'orders'=>$ordersCount,'tier'=>$tier,'ref_code'=>$refCode];
 }

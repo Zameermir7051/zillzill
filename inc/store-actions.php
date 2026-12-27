@@ -32,7 +32,10 @@ function handleStoreAction(): void {
   if($email!=='')otpClear('signup',$email);
   unset($_SESSION['pending_signup_email']);redir('/?page=register');
  case 'login':
-  $back='/?page=login';$u=authenticate();loginUser($u);flash('Welcome back.');redir('/?page=account');
+  $next=trim((string)($_POST['next']??''));
+  $safeNext=($next!==''&&preg_match('/^(?:checkout|cart|wishlist|account|orders)$/',$next))?'/?page='.$next:'/?page=account';
+  $back=$next!==''?'/?page=login&next='.rawurlencode($next):'/?page=login';
+  $u=authenticate();loginUser($u);flash('Welcome back.');redir($safeNext);
  case 'logout':
   unset($_SESSION['uid'],$_SESSION['session_version'],$_SESSION['cart'],$_SESSION['checkout_token']);session_regenerate_id(true);$_SESSION['csrf']=bin2hex(random_bytes(32));redir('/');
  case 'forgot':
@@ -69,7 +72,10 @@ function handleStoreAction(): void {
   if(!$r)throw new RuntimeException('Invalid or expired reset link.');
   q('UPDATE users SET password_hash=?,session_version=session_version+1 WHERE id=? AND active=1',[password_hash($pass,PASSWORD_DEFAULT),$r['user_id']]);q('DELETE FROM password_resets WHERE user_id=?',[$r['user_id']]);$db->commit();flash('Password updated. Sign in again.');redir('/?page=login');
  case 'add':
-  $id=intValue('id',1,2147483647);$back='/?page=product&id='.$id;$p=product($id);if(!$p)throw new RuntimeException('Product unavailable.');
+  $id=intValue('id',1,2147483647);$rawSize=trim((string)($_POST['size']??''));
+  $back='/?page=product&id='.$id.($rawSize!==''?'&size='.rawurlencode($rawSize):'');
+  $p=product($id);if(!$p)throw new RuntimeException('Product unavailable.');
+  if($rawSize==='')throw new RuntimeException('Please select a size first.');
   $size=val('size',80);$qty=intValue('qty',1,20);if(!in_array($size,sizes($p),true))throw new RuntimeException('Choose a valid size.');
   $sizeAvail=productSizeAvailable($p,$size);
   if($sizeAvail<=0)throw new RuntimeException('Size '.$size.' is currently out of stock.');
@@ -83,11 +89,34 @@ function handleStoreAction(): void {
  case 'cart_update':
   $back='/?page=cart';$key=val('key',160);$items=cart();if(!isset($items[$key]))throw new RuntimeException('Item no longer in bag.');
   $qty=intValue('qty',0,20);
-  if($qty===0){unset($items[$key]);}else{$p=product((int)$items[$key]['id']);if(!$p||!in_array($items[$key]['size'],sizes($p),true))throw new RuntimeException('Item unavailable; remove it.');$sizeAvail=productSizeAvailable($p,(string)$items[$key]['size']);if($qty>$sizeAvail)throw new RuntimeException('Only '.$sizeAvail.' available in size '.$items[$key]['size'].'.');$sum=$qty;foreach($items as $k=>$i)if($k!==$key&&$i['id']===$items[$key]['id'])$sum+=$i['qty'];if($sum>$p['stock']||$sum>20)throw new RuntimeException('Not enough stock.');$items[$key]['qty']=$qty;}
+  $newSize=trim((string)($_POST['new_size']??''));
+  if($qty===0){
+   unset($items[$key]);
+  }else{
+   $pid=(int)$items[$key]['id'];
+   $p=product($pid);
+   $targetSize=$newSize!==''?$newSize:(string)$items[$key]['size'];
+   if(!$p||!in_array($targetSize,sizes($p),true))throw new RuntimeException('Item or size unavailable.');
+   $sizeAvail=productSizeAvailable($p,$targetSize);
+   if($sizeAvail<=0)throw new RuntimeException('Size '.$targetSize.' is currently out of stock.');
+   $targetKey=$pid.'|'.$targetSize;
+   $mergedQty=($targetKey!==$key&&isset($items[$targetKey]))?((int)$items[$targetKey]['qty']+$qty):$qty;
+   if($mergedQty>$sizeAvail)throw new RuntimeException('Only '.$sizeAvail.' available in size '.$targetSize.'.');
+   $sum=$mergedQty;
+   foreach($items as $k=>$i){if($k!==$key&&$k!==$targetKey&&(int)$i['id']===$pid)$sum+=(int)$i['qty'];}
+   if($sum>$p['stock']||$sum>20)throw new RuntimeException('Not enough stock.');
+   if($targetKey!==$key){unset($items[$key]);}
+   $items[$targetKey]=['id'=>$pid,'size'=>$targetSize,'qty'=>$mergedQty];
+  }
   $_SESSION['cart']=$items;unset($_SESSION['checkout_token']);flash('Bag updated.');redir($back);
  case 'wish':
-  $u=requireUser();$id=intValue('id',1,2147483647);$back='/?page=product&id='.$id;if(!product($id))throw new RuntimeException('Product unavailable.');
-  if(one('SELECT product_id FROM wishlist WHERE user_id=? AND product_id=?',[$u['id'],$id]))q('DELETE FROM wishlist WHERE user_id=? AND product_id=?',[$u['id'],$id]);else q('INSERT INTO wishlist(user_id,product_id) VALUES (?,?)',[$u['id'],$id]);flash('Wishlist updated.');redir($back);
+  $u=requireUser();$id=intValue('id',1,2147483647);
+  $ret=trim((string)($_POST['return_to']??''));
+  $back=($ret!==''&&preg_match('#^/\?[A-Za-z0-9_=&%.\-]+$#',$ret))?$ret:'/?page=product&id='.$id;
+  if(!product($id))throw new RuntimeException('Product unavailable.');
+  if(one('SELECT product_id FROM wishlist WHERE user_id=? AND product_id=?',[$u['id'],$id])){q('DELETE FROM wishlist WHERE user_id=? AND product_id=?',[$u['id'],$id]);flash('Removed from wishlist.');}
+  else{q('INSERT INTO wishlist(user_id,product_id) VALUES (?,?)',[$u['id'],$id]);flash('Saved to wishlist.');}
+  redir($back);
  case 'place_order':
   $back='/?page=checkout';$u=me();$token=val('token',64);ensureStorefrontFeaturesSchema();
   $existing=one('SELECT order_number,email FROM orders WHERE checkout_token=?',[$token]);
@@ -136,6 +165,31 @@ function handleStoreAction(): void {
   $size=val('size',80,false);$u=me();$email=$u?(string)$u['email']:emailValue('email');
   saveBackInStockAlert($id,$size,$email);
   flash('You’re on the list! We’ll email '.$email.' as soon as '.$p['name'].($size?' ('.$size.')':'').' is back in stock.');
+  redir($back);
+ case 'price_drop':
+  $id=intValue('id',1,2147483647);$back='/?page=product&id='.$id;rate('price_drop',8);ensureStorefrontFeaturesSchema();
+  $p=product($id);if(!$p)throw new RuntimeException('Product unavailable.');
+  $u=me();$email=$u?(string)$u['email']:emailValue('email');
+  savePriceDropAlert($id,$email,(int)$p['price_paise']);
+  flash('Price-drop alert set! We’ll email '.$email.' if '.$p['name'].' drops in price.');
+  redir($back);
+ case 'return_request':
+  $ordNum=strtoupper(val('order_number',40));$back='/?page=order&number='.rawurlencode($ordNum);
+  rate('return_request',6);ensureStorefrontFeaturesSchema();
+  $o=one('SELECT * FROM orders WHERE order_number=?',[$ordNum]);
+  $u=me();
+  if(!$o||!canViewGuestOrder($o,$u))throw new RuntimeException('Order not found or access denied.');
+  if($o['status']!=='delivered')throw new RuntimeException('Returns and exchanges can be requested once an order is delivered.');
+  $reqType=val('request_type',20);
+  if(!in_array($reqType,['return','exchange'],true))throw new RuntimeException('Choose Return or Exchange.');
+  $itemLabel=val('item_label',200);
+  $parts=explode('|',$itemLabel,2);
+  $itemName=trim($parts[0]??'');$itemSize=trim($parts[1]??'');
+  $newSize=$reqType==='exchange'?val('new_size',80,false):'';
+  $reason=val('reason',160);
+  $notes=val('notes',1000,false);
+  saveReturnRequest((int)$o['id'],(string)$o['order_number'],$itemName,$itemSize,$reqType,$newSize,$reason,$notes,(string)$o['email']);
+  flash(ucfirst($reqType).' request submitted for '.$itemName.'. Our team will confirm pickup details shortly.');
   redir($back);
  case 'read_notifications':
   $u=requireUser();q('UPDATE notifications SET read_at=NOW() WHERE user_id=? AND read_at IS NULL',[$u['id']]);redir('/?page=notifications');
