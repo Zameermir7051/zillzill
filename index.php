@@ -174,7 +174,6 @@ head($headTitle);
  </div>
  <div class="cat-showcase-grid">
   <?php foreach($homeCats as $hc):
-   $subs=subCategories((int)$hc['id']);
    $cover=$hc['image']!==''?$hc['image']:'/assets/p8.webp';
   ?>
   <article class="cat-tile">
@@ -185,13 +184,6 @@ head($headTitle);
      <span class="cat-tile-arrow">Shop &rarr;</span>
     </div>
    </a>
-   <?php if($subs):?>
-   <div class="cat-tile-foot">
-    <?php foreach($subs as $sc):?>
-    <a class="cat-sub-pill" href="<?=e(categoryUrl($sc))?>"><?=e($sc['name'])?></a>
-    <?php endforeach;?>
-   </div>
-   <?php endif;?>
   </article>
   <?php endforeach;?>
  </div>
