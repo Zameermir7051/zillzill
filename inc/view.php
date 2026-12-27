@@ -1,21 +1,26 @@
 <?php
 function head(string $title,bool $admin=false): void {global $config;$u=$admin?meAdmin():me();$n=$u?unread((int)$u['id']):0;$topCats=$admin?[]:topCategories();
-?><!doctype html><html lang="en-IN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title><?=e($title)?> | ZillZill Clothes</title><link rel="icon" type="image/svg+xml" href="/assets/favicon.svg?v=2"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/live.css?v=cat1"><script defer src="/live.js?v=pw1"></script></head><body class="<?=$admin?'admin-body':''?>"><a class="skip" href="#main">Skip to content</a>
+?><!doctype html><html lang="en-IN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title><?=e($title)?> | ZillZill Clothes</title><link rel="icon" type="image/svg+xml" href="/assets/favicon.svg?v=2"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/live.css?v=nav2"><script defer src="/live.js?v=nav2"></script></head><body class="<?=$admin?'admin-body':''?>"><a class="skip" href="#main">Skip to content</a>
 <?php if($admin): ?><header class="admin-header"><a class="logo brand-logo admin-brand-logo" href="/admin/index.php" aria-label="ZillZill Clothes Management"><img class="brand-logo-img" src="/assets/logo.svg?v=2" alt="ZillZill Clothes" width="58" height="48"><span class="admin-brand-tag">Management</span></a><div class="admin-head-links"><a href="/">View store</a><?php if($u&&$u['role']==='admin'):?><a href="/admin/index.php?page=notifications">Notifications <span class="live-badge" data-notify-count data-notify-scope="admin" <?=$n?'':'hidden'?>><?=$n?></span></a><form method="post" action="/admin/index.php"><?=csrf()?><input type="hidden" name="action" value="admin_logout"><button class="linkbutton">Sign out</button></form><?php endif;?></div></header>
 <?php else: ?>
 <div class="topbar">ZILLZILL CLOTHES · INDIA</div>
 <header class="header">
  <div class="nav wrap storefront-nav">
   <a class="logo brand-logo" href="/" aria-label="ZillZill Clothes"><img class="brand-logo-img" src="/assets/logo.svg?v=2" alt="ZillZill Clothes" width="66" height="54"></a>
-  <button type="button" class="icon menu nav-menu" data-menu aria-controls="storefront-links" aria-expanded="false" aria-label="Toggle menu">
-   <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
-  </button>
-  <nav class="live-nav" id="storefront-links" aria-label="Shop navigation"><a href="/?page=shop">Shop all</a><?php foreach(array_slice($topCats,0,6) as $c):?><a href="<?=e(categoryUrl($c))?>"><?=e($c['name'])?></a><?php endforeach;?><a href="/?page=about">Our story</a></nav>
+  <nav class="live-nav" id="storefront-links" aria-label="Shop navigation">
+   <a href="/?page=<?= $u?'account':'login' ?>">Account</a>
+   <a href="/?page=account#orders">My orders</a>
+   <details class="nav-dropdown">
+    <summary><span>Shop by category</span><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6"/></svg></summary>
+    <div class="nav-dropdown-menu">
+     <a href="/?page=shop">Shop all</a>
+     <?php foreach($topCats as $c):?><a href="<?=e(categoryUrl($c))?>"><?=e($c['name'])?></a><?php endforeach;?>
+    </div>
+   </details>
+   <a href="/?page=contact">Contact &amp; Support</a>
+   <?php if($u):?><form class="nav-signout-form" method="post" action="/"><?=csrf()?><input type="hidden" name="action" value="logout"><button type="submit" class="nav-signout-btn">Sign out</button></form><?php endif;?>
+  </nav>
   <div class="tools live-tools">
-   <a class="nav-action" href="/?page=<?= $u?'account':'login' ?>" title="Account">
-    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="7.5" r="3.5"/><path d="M4.5 21v-2a7.5 7.5 0 0 1 15 0v2"/></svg>
-    <span class="nav-sr">Account</span>
-   </a>
    <?php if($u):?>
    <a class="nav-action" href="/?page=notifications" title="Notifications">
     <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M18 8a6 6 0 0 0-12 0c0 7-2.5 7.5-2.5 9h17c0-1.5-2.5-2-2.5-9M10 21h4"/></svg>
@@ -27,6 +32,9 @@ function head(string $title,bool $admin=false): void {global $config;$u=$admin?m
     <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 8h14l1.5 13h-17L5 8Z"/><path d="M9 10V6a3 3 0 0 1 6 0v4"/></svg>
     <span class="nav-sr">Shopping bag, items: </span><span class="live-badge nav-count" <?=$bagCount?'':'hidden'?>><?=$bagCount?></span>
    </a>
+   <button type="button" class="icon menu nav-menu" data-menu aria-controls="storefront-links" aria-expanded="false" aria-label="Toggle menu">
+    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+   </button>
   </div>
  </div>
 </header><?php endif;?>

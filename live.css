@@ -6,7 +6,7 @@
 
 /* Storefront header icons — no external libraries required. */
 .storefront-nav .nav-action,
-.storefront-nav .nav-menu{position:relative;align-items:center;justify-content:center;width:44px;height:44px;min-width:44px;min-height:44px;flex:none;padding:0;color:inherit;border:0;background:transparent;text-decoration:none;border-radius:6px}
+.storefront-nav .nav-menu{position:relative;align-items:center;justify-content:center;width:44px;height:44px;min-width:44px;min-height:44px;flex:none;padding:0;color:inherit;border:0;background:transparent;text-decoration:none;border-radius:6px;cursor:pointer}
 .storefront-nav .nav-action{display:inline-flex}
 .storefront-nav .nav-menu{display:none}
 .storefront-nav .nav-action svg,
@@ -15,20 +15,42 @@
 .storefront-nav .nav-menu:hover{color:var(--accent)}
 .storefront-nav .nav-action:focus-visible,
 .storefront-nav .nav-menu:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.storefront-nav .live-tools{gap:5px;flex-shrink:0}
+.storefront-nav .live-tools{gap:5px;flex-shrink:0;display:flex;align-items:center}
 .storefront-nav .nav-count{position:absolute;top:0;right:0;min-width:18px;max-width:44px;padding:1px 4px;font-size:11px;line-height:16px;border:1px solid #fff;font-weight:600}
 .storefront-nav .nav-count[hidden]{display:none}
 .storefront-nav .nav-sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+
+/* Navigation dropdown & sign-out item */
+.nav-dropdown{position:relative}
+.nav-dropdown>summary{list-style:none;display:inline-flex;align-items:center;gap:6px;cursor:pointer;color:inherit;font:inherit;user-select:none}
+.nav-dropdown>summary::-webkit-details-marker{display:none}
+.nav-dropdown>summary:hover{color:var(--accent)}
+.nav-dropdown>summary svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;transition:transform .2s ease}
+.nav-dropdown[open]>summary svg{transform:rotate(180deg)}
+.nav-dropdown-menu{position:absolute;top:calc(100% + 12px);left:0;min-width:200px;background:#fff;border:1px solid var(--line);box-shadow:0 10px 24px #0001;padding:6px 0;z-index:40;display:grid}
+.nav-dropdown-menu a{display:block;padding:10px 16px;font-size:14px;font-weight:600;color:var(--ink);text-decoration:none}
+.nav-dropdown-menu a:hover{background:#faf8f4;color:var(--accent)}
+.nav-signout-form{margin:0;display:inline-flex;align-items:center}
+.nav-signout-btn{border:0;background:transparent;padding:0;font:inherit;font-weight:600;color:inherit;cursor:pointer;text-align:left}
+.nav-signout-btn:hover{color:var(--accent)}
+
 @media(max-width:1100px){
- .storefront-nav .nav-menu{display:inline-flex;order:-1}
+ .storefront-nav .nav-menu{display:inline-flex}
  .storefront-nav .live-nav{display:none}
- .storefront-nav .live-nav.open{display:flex;position:absolute;top:100%;left:0;right:0;z-index:21;background:#fff;padding:10px 20px;flex-direction:column;align-items:stretch;gap:0;border-bottom:1px solid var(--line);box-shadow:0 8px 12px #0001}
- .storefront-nav .live-nav a{padding:14px 8px}
+ .storefront-nav .live-nav.open{display:flex;position:absolute;top:100%;left:0;right:0;z-index:21;background:#fff;padding:10px 20px 16px;flex-direction:column;align-items:stretch;gap:0;border-bottom:1px solid var(--line);box-shadow:0 8px 12px #0001}
+ .storefront-nav .live-nav>a,
+ .storefront-nav .live-nav>.nav-signout-form .nav-signout-btn{display:block;width:100%;padding:14px 8px}
+ .storefront-nav .live-nav>.nav-dropdown{width:100%}
+ .storefront-nav .live-nav>.nav-dropdown>summary{display:flex;justify-content:space-between;width:100%;padding:14px 8px}
+ .storefront-nav .live-nav>.nav-dropdown .nav-dropdown-menu{position:static;border:0;box-shadow:none;background:#faf8f4;padding:4px 0 8px 16px;min-width:0}
+ .storefront-nav .live-nav>.nav-dropdown .nav-dropdown-menu a{padding:11px 12px;font-weight:500}
+ .storefront-nav .live-nav>.nav-signout-form{width:100%;border-top:1px solid var(--line);margin-top:4px;padding-top:4px}
+ .storefront-nav .live-nav>.nav-signout-form .nav-signout-btn{color:#9a2c23}
  .storefront-nav>.logo{margin-right:auto}
 }
 @media(max-width:700px){
  .storefront-nav.nav{flex-wrap:nowrap;gap:6px;min-height:64px;padding:8px 0}
- .storefront-nav .live-tools{gap:0}
+ .storefront-nav .live-tools{gap:2px}
  .storefront-nav>.logo{flex:0 0 auto;font-size:24px;letter-spacing:-1.6px}
  .storefront-nav>.logo small{font-size:8px;letter-spacing:2px}
  .storefront-nav .nav-action svg,.storefront-nav .nav-menu svg{width:24px;height:24px}
