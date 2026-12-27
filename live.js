@@ -494,4 +494,23 @@
    });
   }
  });
+
+ // 11. Category & subcategory horizontal slider controls
+ document.querySelectorAll('[data-cat-slider]').forEach(wrap=>{
+  const track=wrap.querySelector('[data-slider-track]');
+  const prev=wrap.querySelector('[data-slider-prev]');
+  const next=wrap.querySelector('[data-slider-next]');
+  if(!track||!prev||!next)return;
+  const syncBtns=()=>{
+   const maxScroll=track.scrollWidth-track.clientWidth;
+   prev.hidden=track.scrollLeft<=4;
+   next.hidden=maxScroll<=4||track.scrollLeft>=maxScroll-4;
+  };
+  const step=()=>Math.max(220,Math.round(track.clientWidth*0.75));
+  prev.addEventListener('click',()=>track.scrollBy({left:-step(),behavior:'smooth'}));
+  next.addEventListener('click',()=>track.scrollBy({left:step(),behavior:'smooth'}));
+  track.addEventListener('scroll',syncBtns,{passive:true});
+  window.addEventListener('resize',syncBtns);
+  syncBtns();
+ });
 })();
