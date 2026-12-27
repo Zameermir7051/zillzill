@@ -197,16 +197,58 @@ case 'category':
  $siblingSubs=subCategories((int)$rootCat['id']);
  $catIds=$parentCat?[(int)$activeCat['id']]:categoryTreeIds((int)$activeCat['id']);
  $placeholders=implode(',',array_fill(0,count($catIds),'?'));
- $search=substr(trim((string)($_GET['q']??'')),0,100);
+ // Collect available filter options from all active products in this category
+ $facetRows=all("SELECT color,sizes,price_paise FROM products WHERE active=1 AND category_id IN ({$placeholders})",$catIds);
+ $availColors=[];$availSizes=[];$facetMin=null;$facetMax=null;
+ foreach($facetRows as $fr){
+  $col=trim((string)($fr['color']??''));
+  if($col!==''&&!in_array($col,$availColors,true))$availColors[]=$col;
+  foreach(array_map('trim',explode(',',(string)($fr['sizes']??''))) as $sz){
+   if($sz!==''&&!in_array($sz,$availSizes,true))$availSizes[]=$sz;
+  }
+  $pr=(int)round(((int)$fr['price_paise'])/100);
+  if($facetMin===null||$pr<$facetMin)$facetMin=$pr;
+  if($facetMax===null||$pr>$facetMax)$facetMax=$pr;
+ }
+ sort($availColors);
+ $selColors=array_values(array_filter(array_map('trim',is_array($_GET['color']??null)?$_GET['color']:[]),static fn($v)=>$v!==''&&in_array($v,$availColors,true)));
+ $selSizes=array_values(array_filter(array_map('trim',is_array($_GET['size']??null)?$_GET['size']:[]),static fn($v)=>$v!==''&&in_array($v,$availSizes,true)));
+ $minPriceRaw=trim((string)($_GET['min_price']??''));
+ $maxPriceRaw=trim((string)($_GET['max_price']??''));
+ $minPrice=($minPriceRaw!==''&&is_numeric($minPriceRaw)&&((int)$minPriceRaw)>=0)?(int)$minPriceRaw:null;
+ $maxPrice=($maxPriceRaw!==''&&is_numeric($maxPriceRaw)&&((int)$maxPriceRaw)>=0)?(int)$maxPriceRaw:null;
+ $inStock=($_GET['in_stock']??'')==='1';
+ $activeFilterCount=count($selColors)+count($selSizes)+($minPrice!==null?1:0)+($maxPrice!==null?1:0)+($inStock?1:0);
  $args=$catIds;
- $sql="SELECT p.* FROM products p JOIN categories c ON c.id=p.category_id LEFT JOIN categories pc ON pc.id=c.parent_id WHERE p.active=1 AND c.active=1 AND p.category_id IN ({$placeholders})";
- if($search!==''){[$sClause,$sArgs]=catalogSearchClause($search);$sql.=$sClause;$args=array_merge($args,$sArgs);}
+ $whereSql="WHERE p.active=1 AND c.active=1 AND p.category_id IN ({$placeholders})";
+ if($selColors){
+  $cPh=implode(',',array_fill(0,count($selColors),'?'));
+  $whereSql.=" AND p.color IN ({$cPh})";
+  $args=array_merge($args,$selColors);
+ }
+ if($selSizes){
+  $sParts=[];
+  foreach($selSizes as $sz){
+   $sParts[]="CONCAT(',', REPLACE(p.sizes, ', ', ','), ',') LIKE ?";
+   $args[]='%,'.$sz.',%';
+  }
+  $whereSql.=' AND ('.implode(' OR ',$sParts).')';
+ }
+ if($minPrice!==null){$whereSql.=' AND p.price_paise>=?';$args[]=$minPrice*100;}
+ if($maxPrice!==null){$whereSql.=' AND p.price_paise<=?';$args[]=$maxPrice*100;}
+ if($inStock){$whereSql.=' AND p.stock>0';}
  $pg=max(1,min(1000,(int)($_GET['pg']??1)));$offset=($pg-1)*24;
  $sort=(string)($_GET['sort']??'new');
  $order=['new'=>'p.id DESC','low'=>'p.price_paise ASC,p.id','high'=>'p.price_paise DESC,p.id','name'=>'p.name ASC,p.id'][$sort]??'p.id DESC';
- $ps=all($sql.' ORDER BY '.$order.' LIMIT 25 OFFSET '.$offset,$args);
+ $ps=all("SELECT p.* FROM products p JOIN categories c ON c.id=p.category_id {$whereSql} ORDER BY {$order} LIMIT 25 OFFSET {$offset}",$args);
  $more=count($ps)>24;$ps=array_slice($ps,0,24);
- $totalCount=(int)scalar("SELECT COUNT(*) FROM products p JOIN categories c ON c.id=p.category_id WHERE p.active=1 AND c.active=1 AND p.category_id IN ({$placeholders})",$catIds);
+ $totalCount=(int)scalar("SELECT COUNT(*) FROM products p JOIN categories c ON c.id=p.category_id {$whereSql}",$args);
+ $filterQuery=['page'=>'category','slug'=>$activeCat['slug'],'sort'=>$sort];
+ if($selColors)$filterQuery['color']=$selColors;
+ if($selSizes)$filterQuery['size']=$selSizes;
+ if($minPrice!==null)$filterQuery['min_price']=$minPrice;
+ if($maxPrice!==null)$filterQuery['max_price']=$maxPrice;
+ if($inStock)$filterQuery['in_stock']='1';
  ?>
  <nav class="cat-breadcrumb" aria-label="Breadcrumb">
   <a href="/">Home</a><span>/</span>
@@ -222,8 +264,7 @@ case 'category':
   <h1><?=$parentCat?e($parentCat['name'].' · '.$activeCat['name']):e($activeCat['name'])?></h1>
   <p class="cat-subtitle"><?=$totalCount?> <?=$totalCount===1?'item':'items'?> available</p>
  </div>
- <?php if($siblingSubs):?>
-  <?php if(!$parentCat):?>
+ <?php if($siblingSubs&&!$parentCat):?>
   <section class="subcat-showcase" aria-label="<?=e($rootCat['name'])?> subcategories">
    <div class="cat-showcase-grid">
     <?php foreach($siblingSubs as $sc):
@@ -241,24 +282,76 @@ case 'category':
     <?php endforeach;?>
    </div>
   </section>
-  <?php else:?>
-  <div class="subcat-tabs" role="navigation" aria-label="<?=e($rootCat['name'])?> subcategories">
-   <a class="subcat-tab" href="<?=e(categoryUrl($rootCat))?>">All <?=e($rootCat['name'])?></a>
-   <?php foreach($siblingSubs as $sc):?>
-   <a class="subcat-tab <?=(int)$sc['id']===(int)$activeCat['id']?'is-active':''?>" href="<?=e(categoryUrl($sc))?>"><?=e($sc['name'])?></a>
-   <?php endforeach;?>
-  </div>
-  <?php endif;?>
  <?php endif;?>
- <form class="filterbar" method="get" action="/">
-  <input type="hidden" name="page" value="category">
-  <input type="hidden" name="slug" value="<?=e((string)$activeCat['slug'])?>">
-  <label>Search in <?=e($activeCat['name'])?><input type="search" name="q" value="<?=e($search)?>" placeholder="Name or keyword"></label>
-  <label>Sort<select name="sort"><?php foreach(['new'=>'Newest','low'=>'Price: low to high','high'=>'Price: high to low','name'=>'Name'] as $key=>$label):?><option value="<?=$key?>" <?=$key===$sort?'selected':''?>><?=$label?></option><?php endforeach;?></select></label>
-  <button class="btn">Apply</button>
- </form>
- <?php if(!$ps):?><div class="empty">No products found in this category yet.</div><?php else:?><div class="products"><?php foreach($ps as $x)productCard($x);?></div><?php endif;?>
- <div class="pager"><?php $base='/?'.http_build_query(['page'=>'category','slug'=>$activeCat['slug'],'q'=>$search,'sort'=>$sort]);if($pg>1):?><a class="btn light" href="<?=e($base.'&pg='.($pg-1))?>">Previous</a><?php endif;if($more):?><a class="btn light" href="<?=e($base.'&pg='.($pg+1))?>">Next</a><?php endif;?></div>
+ <div class="cat-controls-bar">
+  <button type="button" class="cat-filter-trigger <?=$activeFilterCount?'is-active':''?>" data-filter-open aria-controls="cat-filter-modal" aria-expanded="false">
+   <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 6h16M7 12h10M10 18h4"/></svg>
+   <span>Filter</span>
+   <?php if($activeFilterCount):?><span class="cat-filter-count"><?=$activeFilterCount?></span><?php endif;?>
+  </button>
+  <form class="cat-sort-form" method="get" action="/">
+   <input type="hidden" name="page" value="category">
+   <input type="hidden" name="slug" value="<?=e((string)$activeCat['slug'])?>">
+   <?php foreach($selColors as $sc):?><input type="hidden" name="color[]" value="<?=e($sc)?>"><?php endforeach;?>
+   <?php foreach($selSizes as $ss):?><input type="hidden" name="size[]" value="<?=e($ss)?>"><?php endforeach;?>
+   <?php if($minPrice!==null):?><input type="hidden" name="min_price" value="<?=$minPrice?>"><?php endif;?>
+   <?php if($maxPrice!==null):?><input type="hidden" name="max_price" value="<?=$maxPrice?>"><?php endif;?>
+   <?php if($inStock):?><input type="hidden" name="in_stock" value="1"><?php endif;?>
+   <label class="cat-sort-label"><span>Sort</span><select name="sort" data-auto-submit aria-label="Sort products"><?php foreach(['new'=>'Newest','low'=>'Price: low to high','high'=>'Price: high to low','name'=>'Name'] as $key=>$label):?><option value="<?=$key?>" <?=$key===$sort?'selected':''?>><?=$label?></option><?php endforeach;?></select></label>
+  </form>
+ </div>
+ <div class="cat-filter-modal" id="cat-filter-modal" role="dialog" aria-modal="true" aria-labelledby="cat-filter-title" hidden>
+  <div class="cat-filter-sheet">
+   <div class="cat-filter-head">
+    <h2 id="cat-filter-title">Filter <?=e($activeCat['name'])?></h2>
+    <button type="button" class="cat-filter-close" data-filter-close aria-label="Close filters"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+   </div>
+   <form class="cat-filter-form" method="get" action="/">
+    <input type="hidden" name="page" value="category">
+    <input type="hidden" name="slug" value="<?=e((string)$activeCat['slug'])?>">
+    <input type="hidden" name="sort" value="<?=e($sort)?>">
+    <div class="cat-filter-body">
+     <?php if($availSizes):?>
+     <fieldset class="cat-filter-group">
+      <legend>Size</legend>
+      <div class="filter-chip-grid">
+       <?php foreach($availSizes as $sz):$chk=in_array($sz,$selSizes,true);?>
+       <label class="filter-chip"><input type="checkbox" name="size[]" value="<?=e($sz)?>" <?=$chk?'checked':''?>><span><?=e($sz)?></span></label>
+       <?php endforeach;?>
+      </div>
+     </fieldset>
+     <?php endif;?>
+     <?php if($availColors):?>
+     <fieldset class="cat-filter-group">
+      <legend>Color</legend>
+      <div class="filter-chip-grid">
+       <?php foreach($availColors as $col):$chk=in_array($col,$selColors,true);?>
+       <label class="filter-chip"><input type="checkbox" name="color[]" value="<?=e($col)?>" <?=$chk?'checked':''?>><span><?=e($col)?></span></label>
+       <?php endforeach;?>
+      </div>
+     </fieldset>
+     <?php endif;?>
+     <fieldset class="cat-filter-group">
+      <legend>Price (&#8377;)</legend>
+      <div class="filter-price-row">
+       <label>Min<input type="number" name="min_price" min="0" step="100" value="<?=$minPrice!==null?$minPrice:''?>" placeholder="<?=$facetMin!==null?$facetMin:'0'?>"></label>
+       <label>Max<input type="number" name="max_price" min="0" step="100" value="<?=$maxPrice!==null?$maxPrice:''?>" placeholder="<?=$facetMax!==null?$facetMax:'5000'?>"></label>
+      </div>
+     </fieldset>
+     <fieldset class="cat-filter-group">
+      <legend>Availability</legend>
+      <label class="filter-check-row"><input type="checkbox" name="in_stock" value="1" <?=$inStock?'checked':''?>><span>In stock only</span></label>
+     </fieldset>
+    </div>
+    <div class="cat-filter-foot">
+     <a class="btn light" href="<?=e(categoryUrl($activeCat).($sort!=='new'?'&sort='.rawurlencode($sort):''))?>">Clear all</a>
+     <button type="submit" class="btn">Apply</button>
+    </div>
+   </form>
+  </div>
+ </div>
+ <?php if(!$ps):?><div class="empty">No products match your filters.<?php if($activeFilterCount):?> <a class="textlink" href="<?=e(categoryUrl($activeCat))?>">Clear filters</a><?php endif;?></div><?php else:?><div class="products"><?php foreach($ps as $x)productCard($x);?></div><?php endif;?>
+ <div class="pager"><?php $base='/?'.http_build_query($filterQuery);if($pg>1):?><a class="btn light" href="<?=e($base.'&pg='.($pg-1))?>">Previous</a><?php endif;if($more):?><a class="btn light" href="<?=e($base.'&pg='.($pg+1))?>">Next</a><?php endif;?></div>
  <?php break;
 case 'shop':
  $category=max(0,(int)($_GET['category']??0));

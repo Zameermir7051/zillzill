@@ -11,4 +11,10 @@
  document.addEventListener('click',e=>{document.querySelectorAll('.nav-dropdown[open]').forEach(d=>{if(!d.contains(e.target))d.removeAttribute('open');});});
  document.querySelectorAll('[data-pw-toggle]').forEach(btn=>btn.addEventListener('click',()=>{const inp=btn.closest('.pw-wrap')?.querySelector('input');if(!inp)return;const show=inp.type==='password';inp.type=show?'text':'password';btn.classList.toggle('is-visible',show);btn.setAttribute('aria-pressed',String(show));btn.setAttribute('aria-label',show?'Hide password':'Show password');}));
  document.querySelectorAll('form').forEach(form=>{const pw=form.querySelector('input[name="password"]'),cf=form.querySelector('input[name="password_confirm"]');if(!pw||!cf)return;const sync=()=>{if(pw.value||cf.value){cf.setCustomValidity(pw.value===cf.value?'':'Passwords do not match.');}else{cf.setCustomValidity('');}};pw.addEventListener('input',sync);cf.addEventListener('input',sync);form.addEventListener('submit',sync);});
+
+ document.querySelectorAll('[data-auto-submit]').forEach(el=>el.addEventListener('change',()=>{const f=el.closest('form');if(f)f.submit();}));
+ const fModal=document.getElementById('cat-filter-modal');
+ const fOpen=document.querySelector('[data-filter-open]');
+ const setFilter=open=>{if(!fModal||!fOpen)return;fModal.hidden=!open;fOpen.setAttribute('aria-expanded',String(open));document.body.style.overflow=open?'hidden':'';};
+ if(fModal&&fOpen){fOpen.addEventListener('click',()=>setFilter(true));fModal.querySelectorAll('[data-filter-close]').forEach(b=>b.addEventListener('click',()=>setFilter(false)));fModal.addEventListener('click',e=>{if(e.target===fModal)setFilter(false);});document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!fModal.hidden)setFilter(false);});}
 })();
