@@ -66,6 +66,10 @@ function ensureCatalogSchema(): void {
    seedMenSubcategoriesAndDemo();
    setSetting('catalog_men_subcats_v2','1');
   }
+  if(setting('catalog_women_subcats_v1')!=='1'){
+   seedWomenSubcategoriesAndDemo();
+   setSetting('catalog_women_subcats_v1','1');
+  }
  } catch(Throwable $e) {
   error_log('ZillZill catalog schema check failed: '.$e->getMessage());
  }
@@ -194,6 +198,36 @@ function seedMenSubcategoriesAndDemo(): void {
  catalogSeedProduct($overshirtsId,'ZZ-MEN-OS02','Brushed Flannel Utility Shacket','Soft peached flannel shirt-jacket designed to bridge crisp mornings and relaxed evenings.','Camel Tan','/assets/p8.webp','S,M,L,XL',239900,299900,12);
 }
 
+function seedWomenSubcategoriesAndDemo(): void {
+ $womenId=catalogUpsertCategory('Women','women',null,'/assets/story.webp',2);
+
+ $blazersId=catalogUpsertCategory('Blazers & Outerwear','women-blazers-outerwear',$womenId,'/assets/p9.webp',1);
+ $topsId=catalogUpsertCategory('Tops & Tees','women-tops-tees',$womenId,'/assets/p7.webp',2);
+ $knitwearId=catalogUpsertCategory('Knitwear','women-knitwear',$womenId,'/assets/p10.webp',3);
+ $trousersId=catalogUpsertCategory('Trousers & Bottoms','women-trousers-bottoms',$womenId,'/assets/p4.webp',4);
+
+ // Re-assign earlier Women demo products into their matching subcategories
+ q('UPDATE products SET category_id=? WHERE sku=?',[$blazersId,'ZZ-WMN-103']);
+ q('UPDATE products SET category_id=? WHERE sku=?',[$topsId,'ZZ-WMN-102']);
+ q('UPDATE products SET category_id=? WHERE sku=?',[$trousersId,'ZZ-WMN-101']);
+
+ // Blazers & Outerwear demo items
+ catalogSeedProduct($blazersId,'ZZ-WMN-103','Linen Tailored Blazer','Single-breasted relaxed linen-blend blazer with soft structured shoulders and tonal lining.','Oat Cream','/assets/story.webp','XS,S,M,L',329900,399900,12);
+ catalogSeedProduct($blazersId,'ZZ-WMN-BL02','Form Structured Black Blazer','Sharp single-breasted suiting blazer with peaked lapels, welt pockets and a fluid drape.','Jet Black','/assets/p9.webp','XS,S,M,L',349900,429900,15);
+
+ // Tops & Tees demo items
+ catalogSeedProduct($topsId,'ZZ-WMN-102','Cloud Ribbed Everyday Tee','Soft stretch-cotton micro-rib tee with a flattering crew neck and refined sleeve length.','Ivory','/assets/p7.webp','XS,S,M,L',89900,119900,22);
+ catalogSeedProduct($topsId,'ZZ-WMN-TP02','Satin Drape Boat-Neck Top','Lightweight matte-satin sleeveless top with a clean boat neckline for effortless day-to-evening styling.','Pearl Ivory','/assets/p7.webp','XS,S,M,L',139900,179900,18);
+
+ // Knitwear demo items
+ catalogSeedProduct($knitwearId,'ZZ-WMN-KN01','Muse Soft Ribbed Knit Sweater','Relaxed fisherman-rib knit pullover spun from a breathable cotton-merino blend.','Ivory Cream','/assets/p10.webp','XS,S,M,L',169900,219900,18);
+ catalogSeedProduct($knitwearId,'ZZ-WMN-KN02','Atelier Merino Crew Cardigan','Fine-gauge button-front knit cardigan with tonal horn buttons and ribbed cuffs.','Warm Oat','/assets/p10.webp','XS,S,M,L',229900,289900,14);
+
+ // Trousers & Bottoms demo items
+ catalogSeedProduct($trousersId,'ZZ-WMN-101','Atelier Pleated Wide Trouser','High-waisted double-pleated wide-leg trousers tailored from fluid suiting fabric.','Warm Sand','/assets/p4.webp','XS,S,M,L',219900,269900,16);
+ catalogSeedProduct($trousersId,'ZZ-WMN-TB02','Tailored High-Waist Linen Trouser','Relaxed straight-leg linen-blend trousers with clean front darts and side slant pockets.','Sand Beige','/assets/p4.webp','XS,S,M,L',229900,289900,16);
+}
+
 function topCategories(bool $onlyActive=true): array {
  ensureCatalogSchema();
  $where=$onlyActive?'parent_id IS NULL AND active=1':'parent_id IS NULL';
@@ -309,6 +343,10 @@ function catalogCategoryKeywords(string $name): array {
   'pants'=>['pant','pants'],
   'trousers'=>['trouser','trousers'],
   'overshirts'=>['overshirt','overshirts'],
+  'blazers & outerwear'=>['blazer','blazers','outerwear','coat','coats','jacket','jackets'],
+  'tops & tees'=>['top','tops','tee','tees','t-shirt','t-shirts','tshirt','tshirts'],
+  'knitwear'=>['knitwear','knit','knits','sweater','sweaters','cardigan','cardigans','pullover','pullovers'],
+  'trousers & bottoms'=>['trouser','trousers','bottom','bottoms','pant','pants'],
   'men'=>['men'],
   'women'=>['women'],
  ];
