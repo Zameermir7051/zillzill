@@ -252,28 +252,48 @@ function categoryUrl(array $c): string {
  return '/?page=shop&category='.(int)$c['id'];
 }
 
+function catalogSearchNormExpr(string $col): string {
+ return "CONCAT(' ', LOWER(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE({$col},''), ',', ' '), '.', ' '), '/', ' '), '(', ' '), ')', ' ')), ' ')";
+}
+
 function catalogSearchClause(string $search): array {
  $raw=strtolower(trim($search));
  if($raw==='')return ['',[]];
+ $raw=preg_replace('/\bt\s+shirts?\b/','t-shirt',$raw)??$raw;
  $tokens=preg_split('/\s+/',$raw)?:[];
  $tokens=array_values(array_slice(array_filter($tokens,static fn($t)=>$t!==''),0,6));
  if(!$tokens)return ['',[]];
+ $fields=['p.name','p.description','p.color','p.sku','c.name','pc.name'];
+ $normCols=array_map('catalogSearchNormExpr',$fields);
  $clauses=[];$args=[];
  foreach($tokens as $tok){
+  $tok=trim($tok,".,/()[]'\"");
+  if($tok==='')continue;
+  if(in_array($tok,["men's",'mens'],true))$tok='men';
+  if(in_array($tok,["women's",'womens'],true))$tok='women';
   $variants=[$tok];
   if(strlen($tok)>4&&substr($tok,-2)==='es')$variants[]=substr($tok,0,-2);
   if(strlen($tok)>3&&substr($tok,-1)==='s')$variants[]=substr($tok,0,-1);
+  if(strlen($tok)>=3&&substr($tok,-1)!=='s'){
+   $variants[]=$tok.'s';
+   if(preg_match('/(ch|sh|x|z)$/',$tok))$variants[]=$tok.'es';
+  }
   if(in_array($tok,['tshirt','tshirts','t-shirt','t-shirts','tee','tees'],true)){
-   $variants=array_merge($variants,['t-shirt','tee']);
+   $variants=['t-shirt','t-shirts','tshirt','tshirts','tee','tees'];
   }
   $variants=array_values(array_unique(array_filter($variants,static fn($v)=>$v!=='')));
   $orParts=[];
   foreach($variants as $v){
-   $like='%'.$v.'%';
-   $orParts[]="(p.name LIKE ? OR p.description LIKE ? OR p.color LIKE ? OR p.sku LIKE ? OR c.name LIKE ? OR c.slug LIKE ? OR COALESCE(pc.name,'') LIKE ?)";
-   $args=array_merge($args,array_fill(0,7,$like));
+   $like='% '.$v.' %';
+   $colChecks=[];
+   foreach($normCols as $expr){
+    $colChecks[]="{$expr} LIKE ?";
+    $args[]=$like;
+   }
+   $orParts[]='('.implode(' OR ',$colChecks).')';
   }
   $clauses[]='('.implode(' OR ',$orParts).')';
  }
+ if(!$clauses)return ['',[]];
  return [' AND '.implode(' AND ',$clauses),$args];
 }
