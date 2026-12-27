@@ -407,4 +407,91 @@
  });
 
  document.querySelectorAll('[data-print-invoice]').forEach(btn=>btn.addEventListener('click',()=>window.print()));
+
+ // 10. Admin product form: auto SKU by category/subcategory + dynamic per-size stock boxes
+ document.querySelectorAll('[data-admin-product-form]').forEach(form=>{
+  const catSel=form.querySelector('[data-admin-cat-select]');
+  const skuInp=form.querySelector('[data-admin-sku-input]');
+  const skuBtn=form.querySelector('[data-admin-sku-regen]');
+  const applyAutoSku=()=>{
+   if(!catSel||!skuInp)return;
+   const opt=catSel.options[catSel.selectedIndex];
+   if(opt&&opt.dataset.skuNext)skuInp.value=opt.dataset.skuNext;
+  };
+  if(catSel&&skuInp){
+   catSel.addEventListener('change',()=>{if(skuInp.dataset.autoSku==='1')applyAutoSku();});
+   skuInp.addEventListener('input',()=>{skuInp.dataset.autoSku=skuInp.value.trim()===''?'1':'0';});
+   if(skuBtn)skuBtn.addEventListener('click',()=>{skuInp.dataset.autoSku='1';applyAutoSku();});
+  }
+
+  const sizeCbs=Array.from(form.querySelectorAll('[data-admin-size-cb]'));
+  const stockWrap=form.querySelector('[data-admin-size-stock-wrap]');
+  const totalOut=form.querySelector('[data-admin-total-stock]');
+  const totalInp=form.querySelector('[data-admin-total-stock-input]');
+  if(sizeCbs.length&&stockWrap){
+   const stockCache={};
+   stockWrap.querySelectorAll('[data-size-stock-for]').forEach(lbl=>{
+    const sz=lbl.dataset.sizeStockFor||'';
+    const inp=lbl.querySelector('[data-size-stock-input]');
+    if(sz&&inp)stockCache[sz]=inp.value;
+   });
+   const syncTotal=()=>{
+    let sum=0;
+    stockWrap.querySelectorAll('[data-size-stock-input]').forEach(inp=>{
+     const n=parseInt(inp.value,10);
+     if(!isNaN(n)&&n>0)sum+=n;
+    });
+    if(totalOut)totalOut.textContent=String(sum);
+    if(totalInp)totalInp.value=String(sum);
+   };
+   const rebuildStock=()=>{
+    const checked=sizeCbs.filter(cb=>cb.checked).map(cb=>cb.value);
+    stockWrap.innerHTML='';
+    if(!checked.length){
+     const p=document.createElement('p');
+     p.className='small error';
+     p.textContent='Select at least one size above.';
+     stockWrap.appendChild(p);
+     syncTotal();
+     return;
+    }
+    checked.forEach(sz=>{
+     const lbl=document.createElement('label');
+     lbl.className='admin-size-stock-item';
+     lbl.dataset.sizeStockFor=sz;
+     const sp=document.createElement('span');
+     sp.textContent=sz;
+     const inp=document.createElement('input');
+     inp.type='number';
+     inp.name='size_stock['+sz+']';
+     inp.min='0';
+     inp.max='1000000';
+     inp.required=true;
+     inp.dataset.sizeStockInput='';
+     inp.value=Object.prototype.hasOwnProperty.call(stockCache,sz)?stockCache[sz]:'0';
+     inp.addEventListener('input',()=>{stockCache[sz]=inp.value;syncTotal();});
+     lbl.appendChild(sp);
+     lbl.appendChild(inp);
+     stockWrap.appendChild(lbl);
+    });
+    syncTotal();
+   };
+   stockWrap.addEventListener('input',e=>{
+    const inp=e.target.closest('[data-size-stock-input]');
+    if(!inp)return;
+    const lbl=inp.closest('[data-size-stock-for]');
+    if(lbl&&lbl.dataset.sizeStockFor)stockCache[lbl.dataset.sizeStockFor]=inp.value;
+    syncTotal();
+   });
+   sizeCbs.forEach(cb=>cb.addEventListener('change',rebuildStock));
+   syncTotal();
+   form.addEventListener('submit',e=>{
+    if(!sizeCbs.some(cb=>cb.checked)){
+     e.preventDefault();
+     sizeCbs[0].focus();
+     alert('Please select at least one size.');
+    }
+   });
+  }
+ });
 })();

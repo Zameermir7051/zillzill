@@ -8,6 +8,31 @@ function uploadGalleryFile(array $f): string {
  return $path;
 }
 
+function adminSkuToken(string $text): string {
+ $clean=strtoupper(preg_replace('/[^a-zA-Z0-9]/','',$text)??'');
+ if($clean==='')return 'GEN';
+ return substr($clean,0,3);
+}
+
+function adminCategorySkuNext(int $catId): string {
+ $c=one('SELECT c.id,c.name,c.parent_id,pc.name AS parent_name FROM categories c LEFT JOIN categories pc ON pc.id=c.parent_id WHERE c.id=?',[$catId]);
+ if(!$c)return 'ZZ-GEN-001';
+ $prefix='ZZ-'.(!empty($c['parent_name'])?adminSkuToken((string)$c['parent_name']).'-':'').adminSkuToken((string)$c['name']);
+ $existing=all('SELECT sku FROM products WHERE sku LIKE ?',[$prefix.'-%']);
+ $maxNum=0;
+ foreach($existing as $r){
+  if(preg_match('/-(\d+)$/',(string)$r['sku'],$m)){
+   $n=(int)$m[1];
+   if($n>$maxNum)$maxNum=$n;
+  }
+ }
+ $next=$maxNum+1;
+ while(one('SELECT id FROM products WHERE sku=? LIMIT 1',[$prefix.'-'.str_pad((string)$next,3,'0',STR_PAD_LEFT)])){
+  $next++;
+ }
+ return $prefix.'-'.str_pad((string)$next,3,'0',STR_PAD_LEFT);
+}
+
 function adminAction(array $admin): void {
  global $db,$config;guard();$a=val('action',40);$back='/admin/index.php';
  try{
@@ -16,26 +41,38 @@ function adminAction(array $admin): void {
   ensureCatalogSchema();ensureStorefrontFeaturesSchema();
   $id=intValue('id',0,2147483647);$back='/admin/index.php?page=product&id='.$id;
   $old=$id?one('SELECT * FROM products WHERE id=?',[$id]):null;if($id&&!$old)throw new RuntimeException('Product not found.');
-  $name=val('name',160);$sku=val('sku',80);$description=val('description',5000);$color=val('color',80,false);$cat=intValue('category',1,2147483647);
+  $name=val('name',160);$cat=intValue('category',1,2147483647);
   if(!one('SELECT id FROM categories WHERE id=?',[$cat]))throw new RuntimeException('Category not found.');
-  $price=paise('price');$compare=paise('compare');$stock=intValue('stock',0,1000000);$sizes=val('sizes',255);$parts=array_values(array_unique(array_filter(array_map('trim',explode(',',$sizes)))));if(!$parts||count($parts)>20)throw new RuntimeException('Enter up to 20 sizes.');foreach($parts as $s)if(strlen($s)>80)throw new RuntimeException('A size is too long.');$sizes=implode(',',$parts);
+  $sku=val('sku',80,false);
+  if($sku==='')$sku=adminCategorySkuNext($cat);
+  $description=val('description',5000);$color=val('color',80,false);
+  $price=paise('price');$compare=paise('compare');
+  if(isset($_POST['sizes_arr'])&&is_array($_POST['sizes_arr'])){
+   $parts=array_values(array_unique(array_filter(array_map('trim',array_map('strval',$_POST['sizes_arr'])))));
+  }else{
+   $sizesRaw=val('sizes',255,false);
+   $parts=array_values(array_unique(array_filter(array_map('trim',explode(',',$sizesRaw)))));
+  }
+  if(!$parts||count($parts)>20)throw new RuntimeException('Select at least 1 size (up to 20).');
+  foreach($parts as $s)if(strlen($s)>80)throw new RuntimeException('A size is too long.');
+  $sizes=implode(',',$parts);
   $active=isset($_POST['active'])?1:0;if($price<=0&&$active)throw new RuntimeException('Published products need a positive price.');
-  $image=uploadImage($old['image']??'');if(!$image)throw new RuntimeException('Upload a product image.');
+  $image=uploadImage($old['image']??'');if(!$image)throw new RuntimeException('Upload a primary product image.');
 
-  // Parse optional per-size stock map submitted from edit form
+  // Parse per-size stock map submitted from Add/Edit form
   $sizeStockInput=is_array($_POST['size_stock']??null)?$_POST['size_stock']:[];
   $validSizeStock=[];
-  if($sizeStockInput){
-   foreach($parts as $sz){
-    if(array_key_exists($sz,$sizeStockInput)&&trim((string)$sizeStockInput[$sz])!==''){
-     $sv=filter_var($sizeStockInput[$sz],FILTER_VALIDATE_INT,['options'=>['min_range'=>0,'max_range'=>1000000]]);
-     if($sv===false)throw new RuntimeException('Enter a valid non-negative stock for size '.$sz.'.');
-     $validSizeStock[$sz]=(int)$sv;
-    }
+  foreach($parts as $sz){
+   if(array_key_exists($sz,$sizeStockInput)&&trim((string)$sizeStockInput[$sz])!==''){
+    $sv=filter_var($sizeStockInput[$sz],FILTER_VALIDATE_INT,['options'=>['min_range'=>0,'max_range'=>1000000]]);
+    if($sv===false)throw new RuntimeException('Enter a valid non-negative stock for size '.$sz.'.');
+    $validSizeStock[$sz]=(int)$sv;
    }
-   if(count($validSizeStock)===count($parts)){
-    $stock=array_sum($validSizeStock);
-   }
+  }
+  if(count($validSizeStock)===count($parts)){
+   $stock=array_sum($validSizeStock);
+  }else{
+   $stock=intValue('stock',0,1000000);
   }
 
   $db->beginTransaction();
@@ -64,6 +101,27 @@ function adminAction(array $admin): void {
   // Ensure primary image exists in product_images if gallery is empty
   if((int)scalar('SELECT COUNT(*) FROM product_images WHERE product_id=?',[$pid])===0){
    q('INSERT INTO product_images(product_id,image_url,alt_text,sort_order) VALUES (?,?,?,0)',[$pid,$image,$name]);
+  }
+
+  // Save any additional gallery images uploaded directly in the main product form
+  $extraAdded=0;
+  if(!empty($_FILES['gallery_images'])&&is_array($_FILES['gallery_images']['name'])){
+   $gNames=$_FILES['gallery_images']['name'];
+   $gCount=count($gNames);
+   $nextOrder=(int)scalar('SELECT COALESCE(MAX(sort_order),0)+1 FROM product_images WHERE product_id=?',[$pid]);
+   for($i=0;$i<$gCount&&$i<8;$i++){
+    if(($_FILES['gallery_images']['error'][$i]??UPLOAD_ERR_NO_FILE)===UPLOAD_ERR_NO_FILE)continue;
+    $gFile=[
+     'name'=>$_FILES['gallery_images']['name'][$i],
+     'type'=>$_FILES['gallery_images']['type'][$i],
+     'tmp_name'=>$_FILES['gallery_images']['tmp_name'][$i],
+     'error'=>$_FILES['gallery_images']['error'][$i],
+     'size'=>$_FILES['gallery_images']['size'][$i],
+    ];
+    $gUrl=uploadGalleryFile($gFile);
+    q('INSERT INTO product_images(product_id,image_url,alt_text,sort_order) VALUES (?,?,?,?)',[$pid,$gUrl,$name.' — Gallery view',$nextOrder++]);
+    $extraAdded++;
+   }
   }
 
   // Trigger pending Back-in-Stock & Price-Drop alerts if product is active
@@ -98,6 +156,7 @@ function adminAction(array $admin): void {
   $db->commit();
   if($emails)deliver($emails);
   $msg='Product saved.';
+  if($extraAdded>0)$msg.=' Added '.$extraAdded.' gallery '.($extraAdded===1?'image':'images').'.';
   if($bisSent>0)$msg.=' Notified '.$bisSent.' back-in-stock '.($bisSent===1?'shopper':'shoppers').'.';
   if($pdSent>0)$msg.=' Notified '.$pdSent.' price-drop '.($pdSent===1?'shopper':'shoppers').'.';
   flash($msg);redir('/admin/index.php?page=product&id='.$pid);
@@ -137,6 +196,8 @@ function adminAction(array $admin): void {
  case 'category_save':
   ensureCatalogSchema();
   $back='/admin/index.php?page=categories';$id=intValue('id',0,2147483647);$name=val('name',100);$on=isset($_POST['active'])?1:0;
+  $oldCat=$id?one('SELECT * FROM categories WHERE id=?',[$id]):null;
+  if($id&&!$oldCat)throw new RuntimeException('Category not found.');
   $parentRaw=(int)($_POST['parent_id']??0);
   $parentId=$parentRaw>0?$parentRaw:null;
   if($parentId!==null){
@@ -144,12 +205,13 @@ function adminAction(array $admin): void {
    $parentRow=one('SELECT id,parent_id FROM categories WHERE id=?',[$parentId]);
    if(!$parentRow||!empty($parentRow['parent_id']))throw new RuntimeException('Choose a top-level parent category.');
   }
+  $catImage=uploadImage((string)($oldCat['image']??''));
   $slug=catalogUniqueSlug($name,$parentId,$id);
   if($id){
-   q('UPDATE categories SET name=?,parent_id=?,slug=?,active=? WHERE id=?',[$name,$parentId,$slug,$on,$id]);
+   q('UPDATE categories SET name=?,parent_id=?,slug=?,image=?,active=? WHERE id=?',[$name,$parentId,$slug,$catImage,$on,$id]);
   }else{
    $nextOrder=(int)scalar('SELECT COALESCE(MAX(sort_order),0)+1 FROM categories WHERE '.($parentId===null?'parent_id IS NULL':'parent_id=?'),$parentId===null?[]:[$parentId]);
-   q("INSERT INTO categories(parent_id,name,slug,image,sort_order,active) VALUES (?,?,?,'',?,?)",[$parentId,$name,$slug,$nextOrder,$on]);
+   q('INSERT INTO categories(parent_id,name,slug,image,sort_order,active) VALUES (?,?,?,?,?,?)',[$parentId,$name,$slug,$catImage,$nextOrder,$on]);
   }
   flash('Category saved.');redir($back);
  case 'category_remove':

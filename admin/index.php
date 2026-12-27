@@ -68,7 +68,23 @@ case 'products':
 
 case 'product':
  $id=(int)($_GET['id']??0);$p=$id?one('SELECT * FROM products WHERE id=?',[$id]):null;if($id&&!$p){echo '<h1>Product not found</h1>';break;}
+ $allCatsProd=allCategoriesHierarchical(false);
+ $defaultCatId=(int)($p['category_id']??($allCatsProd[0]['id']??0));
+ $skuByCat=[];
+ foreach($allCatsProd as $cItem)$skuByCat[(int)$cItem['id']]=adminCategorySkuNext((int)$cItem['id']);
+ $initialSku=$p?(string)$p['sku']:($skuByCat[$defaultCatId]??'ZZ-GEN-001');
  $sizeMap=$p?productSizeStock($p):[];
+ $selectedSizes=$p?array_keys($sizeMap):['S','M','L','XL'];
+ $sizeGroups=[
+  'Apparel'=>['XS','S','M','L','XL','XXL'],
+  'Waist / Bottoms'=>['28','30','32','34','36','38'],
+  'Footwear'=>['UK 5','UK 6','UK 7','UK 8','UK 9','UK 10','UK 11'],
+  'Universal'=>['One size'],
+ ];
+ $knownSizes=array_merge(...array_values($sizeGroups));
+ $extraSizes=array_values(array_diff($selectedSizes,$knownSizes));
+ if($extraSizes)$sizeGroups['Other']=$extraSizes;
+ $initialTotalStock=$p?(int)$p['stock']:0;
  $galleryRows=$p?all('SELECT * FROM product_images WHERE product_id=? ORDER BY sort_order ASC, id ASC',[$id]):[];
  ?>
  <div class="section-head">
@@ -76,26 +92,59 @@ case 'product':
   <a class="textlink" href="<?=adminUrl('products')?>">Back to products</a>
  </div>
  <div class="<?=$p?'two-col':''?>">
-  <form method="post" enctype="multipart/form-data" class="formbox admin-form">
+  <form method="post" enctype="multipart/form-data" class="formbox admin-form" data-admin-product-form>
    <?php action('product_save')?><input type="hidden" name="id" value="<?=$id?>"><input type="hidden" name="row_version" value="<?=$p['row_version']??1?>">
-   <?php field('name','Product name',$p['name']??'','text',true,160);field('sku','SKU',$p['sku']??'','text',true,80);?>
-   <label>Category<select name="category" required><?php foreach(allCategoriesHierarchical(false) as $c):?><option value="<?=$c['id']?>" <?=($p['category_id']??null)==$c['id']?'selected':''?>><?=e($c['display_name'])?><?=$c['active']?'':' (hidden)'?></option><?php endforeach;?></select></label>
+   <?php field('name','Product name',$p['name']??'','text',true,160);?>
+   <label>Category<select name="category" required data-admin-cat-select><?php foreach($allCatsProd as $c):?><option value="<?=$c['id']?>" data-sku-next="<?=e($skuByCat[(int)$c['id']]??'ZZ-GEN-001')?>" <?=$defaultCatId===(int)$c['id']?'selected':''?>><?=e($c['display_name'])?><?=$c['active']?'':' (hidden)'?></option><?php endforeach;?></select></label>
+   <label>SKU (auto-generated from category &amp; sub-category)
+    <span class="admin-sku-row">
+     <input name="sku" type="text" value="<?=e($initialSku)?>" maxlength="80" required data-admin-sku-input data-auto-sku="<?=$id?'0':'1'?>">
+     <button type="button" class="btn light admin-sku-btn" data-admin-sku-regen>Auto</button>
+    </span>
+   </label>
    <label>Description<textarea name="description" maxlength="5000" required><?=e($p['description']??'')?></textarea></label>
-   <?php field('color','Colour',$p['color']??'','text',false,80);field('sizes','Sizes, comma separated',$p['sizes']??'One size','text',true,255);field('price','Price (INR)',number_format(($p['price_paise']??0)/100,2,'.',''));field('compare','Original price (INR, 0 if none)',number_format(($p['compare_paise']??0)/100,2,'.',''));?>
-   <label>Total stock (auto-synced if per-size stock is set below)<input type="number" name="stock" min="0" max="1000000" value="<?=$p['stock']??0?>" required></label>
-   <?php if($sizeMap):?>
+   <?php field('color','Colour',$p['color']??'','text',false,80);?>
+
    <div class="admin-size-box">
-    <strong>Size-specific stock</strong>
-    <p class="small">Restocking a sold-out size or lowering the price automatically notifies waiting alert subscribers.</p>
-    <div class="admin-size-grid">
-     <?php foreach($sizeMap as $szKey=>$szInfo):?>
-     <label><?=e($szKey)?><input type="number" name="size_stock[<?=e($szKey)?>]" min="0" max="1000000" value="<?=(int)$szInfo['stock']?>" required></label>
+    <strong>Available sizes</strong>
+    <p class="small">Select all sizes for this product. Stock inputs below update automatically for each checked size.</p>
+    <?php foreach($sizeGroups as $grpLabel=>$grpSizes):?>
+    <div class="admin-size-group">
+     <span class="admin-size-group-label"><?=e($grpLabel)?></span>
+     <div class="filter-chip-grid">
+      <?php foreach($grpSizes as $szOpt):$isChk=in_array($szOpt,$selectedSizes,true);?>
+      <label class="filter-chip">
+       <input type="checkbox" name="sizes_arr[]" value="<?=e($szOpt)?>" <?=$isChk?'checked':''?> data-admin-size-cb>
+       <span><?=e($szOpt)?></span>
+      </label>
+      <?php endforeach;?>
+     </div>
+    </div>
+    <?php endforeach;?>
+   </div>
+
+   <?php field('price','Price (INR)',number_format(($p['price_paise']??0)/100,2,'.',''));field('compare','Original price (INR, 0 if none)',number_format(($p['compare_paise']??0)/100,2,'.',''));?>
+
+   <div class="admin-size-box">
+    <div class="admin-stock-head">
+     <strong>Stock per selected size</strong>
+     <span class="admin-pill">Total stock: <span data-admin-total-stock><?=$initialTotalStock?></span></span>
+    </div>
+    <p class="small">Enter available units for each selected size. Restocking a sold-out size or lowering the price automatically notifies waiting alert subscribers.</p>
+    <input type="hidden" name="stock" value="<?=$initialTotalStock?>" data-admin-total-stock-input>
+    <div class="admin-size-grid" data-admin-size-stock-wrap>
+     <?php foreach($selectedSizes as $szKey):$szVal=$p?(int)($sizeMap[$szKey]['stock']??0):0;?>
+     <label class="admin-size-stock-item" data-size-stock-for="<?=e($szKey)?>">
+      <span><?=e($szKey)?></span>
+      <input type="number" name="size_stock[<?=e($szKey)?>]" min="0" max="1000000" value="<?=$szVal?>" data-size-stock-input required>
+     </label>
      <?php endforeach;?>
     </div>
    </div>
-   <?php endif;?>
+
    <?php if($p):?><img class="preview-img" src="<?=e($p['image'])?>" alt="Current primary image"><?php endif;?>
    <label>Primary product image (JPEG / PNG / WebP, max 2 MB)<input type="file" name="image" accept="image/jpeg,image/png,image/webp" <?=$p?'':'required'?>></label>
+   <label>Additional product images (optional — select multiple, max 2 MB each)<input type="file" name="gallery_images[]" accept="image/jpeg,image/png,image/webp" multiple></label>
    <label class="check"><input type="checkbox" name="active" <?=$p&&$p['active']?'checked':''?>> Publish product</label>
    <div><button class="btn">Save product</button> <a class="btn light" href="<?=adminUrl('products')?>">Cancel</a></div>
   </form>
@@ -138,7 +187,33 @@ case 'product':
 case 'categories':
  $topCatsAdmin=topCategories(false);
  $allCatsAdmin=allCategoriesHierarchical(false);
- ?><h1>Categories</h1><form method="post" class="filterbar"><?php action('category_save')?><input type="hidden" name="id" value="0"><?php field('name','New category','','text',true,100);?><label>Parent category<select name="parent_id"><option value="0">None (top-level)</option><?php foreach($topCatsAdmin as $tc):?><option value="<?=$tc['id']?>"><?=e($tc['name'])?></option><?php endforeach;?></select></label><label class="check"><input type="checkbox" name="active" checked>Visible</label><button class="btn">Add category</button></form><?php foreach($allCatsAdmin as $c):?><div class="notice-item"><form method="post" class="filterbar"><?php action('category_save')?><input type="hidden" name="id" value="<?=$c['id']?>"><?php field('name',$c['is_sub']?'Subcategory name':'Category name',$c['name'],'text',true,100);?><label>Parent<select name="parent_id"><option value="0">None (top-level)</option><?php foreach($topCatsAdmin as $tc):if((int)$tc['id']===(int)$c['id'])continue;?><option value="<?=$tc['id']?>" <?=(int)($c['parent_id']??0)===(int)$tc['id']?'selected':''?>><?=e($tc['name'])?></option><?php endforeach;?></select></label><label class="check"><input type="checkbox" name="active" <?=$c['active']?'checked':''?>>Visible</label><button class="btn light">Save</button></form><form method="post"><?php action('category_remove')?><input type="hidden" name="id" value="<?=$c['id']?>"><button class="linkbutton danger" data-confirm="Remove this category?">Remove</button></form></div><?php endforeach;break;
+ ?><h1>Categories</h1>
+ <form method="post" enctype="multipart/form-data" class="filterbar admin-cat-create">
+  <?php action('category_save')?><input type="hidden" name="id" value="0">
+  <?php field('name','New category','','text',true,100);?>
+  <label>Parent category<select name="parent_id"><option value="0">None (top-level)</option><?php foreach($topCatsAdmin as $tc):?><option value="<?=$tc['id']?>"><?=e($tc['name'])?></option><?php endforeach;?></select></label>
+  <label>Category image (optional, max 2 MB)<input type="file" name="image" accept="image/jpeg,image/png,image/webp"></label>
+  <label class="check"><input type="checkbox" name="active" checked>Visible</label>
+  <button class="btn">Add category</button>
+ </form>
+ <?php foreach($allCatsAdmin as $c):?>
+ <div class="notice-item admin-cat-row">
+  <?php if(!empty($c['image'])):?>
+  <img class="admin-cat-thumb" src="<?=e($c['image'])?>" alt="<?=e($c['name'])?>">
+  <?php else:?>
+  <div class="admin-cat-thumb admin-cat-thumb-empty">No image</div>
+  <?php endif;?>
+  <form method="post" enctype="multipart/form-data" class="filterbar">
+   <?php action('category_save')?><input type="hidden" name="id" value="<?=$c['id']?>">
+   <?php field('name',$c['is_sub']?'Subcategory name':'Category name',$c['name'],'text',true,100);?>
+   <label>Parent<select name="parent_id"><option value="0">None (top-level)</option><?php foreach($topCatsAdmin as $tc):if((int)$tc['id']===(int)$c['id'])continue;?><option value="<?=$tc['id']?>" <?=(int)($c['parent_id']??0)===(int)$tc['id']?'selected':''?>><?=e($tc['name'])?></option><?php endforeach;?></select></label>
+   <label>Image (optional)<input type="file" name="image" accept="image/jpeg,image/png,image/webp"></label>
+   <label class="check"><input type="checkbox" name="active" <?=$c['active']?'checked':''?>>Visible</label>
+   <button class="btn light">Save</button>
+  </form>
+  <form method="post"><?php action('category_remove')?><input type="hidden" name="id" value="<?=$c['id']?>"><button class="linkbutton danger" data-confirm="Remove this category?">Remove</button></form>
+ </div>
+ <?php endforeach;break;
 
 case 'users':
  ?><div class="section-head"><h1>Customers</h1><a class="btn" href="<?=adminUrl('user')?>&id=0">Add customer</a></div><?php adminSearch($page,$s,'Name or email');$rows=all("SELECT * FROM users WHERE role='customer' AND (name LIKE ? OR email LIKE ?) ORDER BY id DESC LIMIT 31 OFFSET ".$offset,[$like,$like]);$more=count($rows)>30;?><div class="table-scroll"><table class="admin-table"><thead><tr><th>Name</th><th>Email</th><th>Loyalty</th><th>Active</th><th>Created</th><th>Manage</th></tr></thead><tbody><?php foreach(array_slice($rows,0,30) as $c):$loy=userLoyaltySummary($c);?><tr><td><?=e($c['name'])?></td><td><?=e($c['email'])?></td><td><strong><?=e($loy['tier'])?></strong><small><?=$loy['points']?> pts · <?=$loy['orders']?> delivered</small></td><td><?=$c['active']?'Yes':'No'?></td><td><?=e($c['created_at'])?></td><td><a class="textlink" href="<?=adminUrl('user')?>&id=<?=$c['id']?>">Edit</a><form method="post"><?php action('user_remove')?><input type="hidden" name="id" value="<?=$c['id']?>"><button class="linkbutton danger" data-confirm="Remove this customer? Historical orders will be retained.">Remove</button></form></td></tr><?php endforeach;?></tbody></table></div><?php adminPagination($page,$pg,$more,$s);break;
