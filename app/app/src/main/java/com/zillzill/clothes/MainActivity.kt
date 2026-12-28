@@ -19,6 +19,7 @@ import androidx.navigation.compose.*
 import androidx.navigation.navArgument
 import coil.Coil
 import coil.ImageLoader
+import coil.decode.SvgDecoder
 import com.zillzill.clothes.data.InfinityFreeNetwork
 import com.zillzill.clothes.ui.*
 import com.zillzill.clothes.ui.theme.*
@@ -29,6 +30,9 @@ class MainActivity : ComponentActivity() {
         Coil.setImageLoader(
             ImageLoader.Builder(applicationContext)
                 .okHttpClient(InfinityFreeNetwork.sharedImageClient)
+                .components {
+                    add(SvgDecoder.Factory())
+                }
                 .crossfade(true)
                 .build()
         )

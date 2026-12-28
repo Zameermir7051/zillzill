@@ -267,7 +267,8 @@ try {
             $galleryRows = productImages($p);
             $gallery = [];
             foreach ($galleryRows as $g) {
-                $url = mobileAbsUrl((string)($g['image_path'] ?? $g));
+                $rawUrl = is_array($g) ? (string)($g['url'] ?? $g['image_url'] ?? $g['image_path'] ?? '') : (string)$g;
+                $url = mobileAbsUrl($rawUrl);
                 if ($url !== '' && !in_array($url, $gallery, true)) $gallery[] = $url;
             }
             if (!$gallery && $summary['image'] !== '') $gallery[] = $summary['image'];
