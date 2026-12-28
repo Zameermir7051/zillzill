@@ -1,0 +1,440 @@
+package com.zillzill.clothes.ui
+
+import android.app.Application
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.zillzill.clothes.data.*
+import kotlinx.coroutines.launch
+
+class StoreViewModel(application: Application) : AndroidViewModel(application) {
+    private val store = LocalStore(application)
+    private var currentToken: String? = null
+    private val client = ApiClient { currentToken }
+    private val api get() = client.api
+
+    var isReady by mutableStateOf(false)
+        private set
+    var isLoadingHome by mutableStateOf(false)
+        private set
+    var homeError by mutableStateOf<String?>(null)
+        private set
+
+    var categories by mutableStateOf<List<CategoryDto>>(emptyList())
+        private set
+    var homeProducts by mutableStateOf<List<ProductSummary>>(emptyList())
+        private set
+    var shippingPaise by mutableStateOf(9900)
+        private set
+    var freeShippingPaise by mutableStateOf(199900)
+        private set
+
+    var user by mutableStateOf<UserProfile?>(null)
+        private set
+    var cart by mutableStateOf<List<CartItem>>(emptyList())
+        private set
+
+    var shopProducts by mutableStateOf<List<ProductSummary>>(emptyList())
+        private set
+    var shopSubcats by mutableStateOf<List<CategoryDto>>(emptyList())
+        private set
+    var shopDidYouMean by mutableStateOf("")
+        private set
+    var isLoadingShop by mutableStateOf(false)
+        private set
+
+    var selectedProduct by mutableStateOf<ProductDetailDto?>(null)
+        private set
+    var isLoadingProduct by mutableStateOf(false)
+        private set
+
+    var wishlistProducts by mutableStateOf<List<ProductSummary>>(emptyList())
+        private set
+    var isLoadingWishlist by mutableStateOf(false)
+        private set
+
+    var orders by mutableStateOf<List<OrderSummaryDto>>(emptyList())
+        private set
+    var selectedOrder by mutableStateOf<OrderDetailDto?>(null)
+        private set
+    var isLoadingOrders by mutableStateOf(false)
+        private set
+
+    var notifications by mutableStateOf<List<NotificationDto>>(emptyList())
+        private set
+    var isLoadingNotifications by mutableStateOf(false)
+        private set
+
+    var toastMessage by mutableStateOf<String?>(null)
+        private set
+
+    val cartCount: Int get() = cart.sumOf { it.quantity }
+    val cartSubtotalPaise: Int get() = cart.sumOf { it.pricePaise * it.quantity }
+    val cartShippingPaise: Int
+        get() = if (cart.isEmpty() || (freeShippingPaise > 0 && cartSubtotalPaise >= freeShippingPaise)) 0 else shippingPaise
+    val cartTotalPaise: Int get() = cartSubtotalPaise + cartShippingPaise
+
+    init {
+        viewModelScope.launch {
+            currentToken = store.getToken()
+            cart = store.getCart()
+            isReady = true
+            loadHome()
+        }
+    }
+
+    fun showToast(msg: String) {
+        toastMessage = msg
+    }
+
+    fun clearToast() {
+        toastMessage = null
+    }
+
+    fun loadHome() {
+        viewModelScope.launch {
+            isLoadingHome = true
+            homeError = null
+            runCatching { api.getHome() }
+                .onSuccess { res ->
+                    if (res.ok) {
+                        categories = res.categories
+                        homeProducts = res.products
+                        shippingPaise = res.shippingPaise
+                        freeShippingPaise = res.freeShippingPaise
+                        user = res.user
+                    } else {
+                        homeError = res.error ?: "Unable to load storefront."
+                    }
+                }
+                .onFailure {
+                    homeError = it.localizedMessage ?: "Check your internet connection."
+                }
+            isLoadingHome = false
+        }
+    }
+
+    fun loadShop(query: String = "", categorySlug: String = "", sort: String = "newest") {
+        viewModelScope.launch {
+            isLoadingShop = true
+            shopDidYouMean = ""
+            runCatching { api.getProducts(query = query, categorySlug = categorySlug, sort = sort) }
+                .onSuccess { res ->
+                    if (res.ok) {
+                        shopProducts = res.products
+                        shopSubcats = res.subcategories
+                        shopDidYouMean = res.didYouMean
+                    }
+                }
+                .onFailure {
+                    showToast("Couldn't load products.")
+                }
+            isLoadingShop = false
+        }
+    }
+
+    fun loadProduct(id: Int) {
+        viewModelScope.launch {
+            isLoadingProduct = true
+            selectedProduct = null
+            runCatching { api.getProduct(id) }
+                .onSuccess { res ->
+                    if (res.ok && res.product != null) {
+                        selectedProduct = res.product
+                    } else {
+                        showToast(res.error ?: "Product not found.")
+                    }
+                }
+                .onFailure {
+                    showToast("Failed to load product details.")
+                }
+            isLoadingProduct = false
+        }
+    }
+
+    fun checkPincode(pin: String, onResult: (PincodeResponse) -> Unit) {
+        viewModelScope.launch {
+            runCatching { api.checkPincode(pin, cartSubtotalPaise) }
+                .onSuccess(onResult)
+                .onFailure { onResult(PincodeResponse(ok = false, error = "Enter a valid 6-digit PIN code.")) }
+        }
+    }
+
+    fun addToCart(product: ProductDetailDto, size: String, maxStock: Int) {
+        if (maxStock <= 0) {
+            showToast("This size is currently sold out.")
+            return
+        }
+        val current = cart.toMutableList()
+        val idx = current.indexOfFirst { it.productId == product.id && it.size == size }
+        if (idx >= 0) {
+            val existing = current[idx]
+            val newQty = (existing.quantity + 1).coerceAtMost(maxStock)
+            current[idx] = existing.copy(quantity = newQty, maxStock = maxStock)
+        } else {
+            current.add(
+                CartItem(
+                    productId = product.id,
+                    name = product.name,
+                    color = product.color,
+                    image = product.gallery.firstOrNull() ?: product.image,
+                    size = size,
+                    pricePaise = product.pricePaise,
+                    quantity = 1,
+                    maxStock = maxStock,
+                )
+            )
+        }
+        cart = current
+        viewModelScope.launch { store.saveCart(current) }
+        showToast("Added to bag")
+    }
+
+    fun updateCartQty(productId: Int, size: String, delta: Int) {
+        val current = cart.mapNotNull { item ->
+            if (item.productId == productId && item.size == size) {
+                val next = item.quantity + delta
+                if (next <= 0) null else item.copy(quantity = next.coerceAtMost(item.maxStock.coerceAtLeast(1)))
+            } else item
+        }
+        cart = current
+        viewModelScope.launch { store.saveCart(current) }
+    }
+
+    fun removeFromCart(productId: Int, size: String) {
+        val current = cart.filterNot { it.productId == productId && it.size == size }
+        cart = current
+        viewModelScope.launch { store.saveCart(current) }
+    }
+
+    fun clearCart() {
+        cart = emptyList()
+        viewModelScope.launch { store.saveCart(emptyList()) }
+    }
+
+    fun placeOrder(
+        name: String,
+        email: String,
+        phone: String,
+        address: String,
+        city: String,
+        state: String,
+        pin: String,
+        onSuccess: (String) -> Unit,
+        onError: (String) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val req = CheckoutRequest(
+                name = name.trim(),
+                email = email.trim(),
+                phone = phone.trim(),
+                address = address.trim(),
+                city = city.trim(),
+                state = state.trim(),
+                pin = pin.trim(),
+                items = cart.map { CheckoutItemPayload(it.productId, it.size, it.quantity) },
+            )
+            runCatching { api.checkout(req) }
+                .onSuccess { res ->
+                    if (res.ok && !res.orderNumber.isNullOrBlank()) {
+                        clearCart()
+                        loadHome()
+                        onSuccess(res.orderNumber)
+                    } else {
+                        onError(res.error ?: "Could not place order.")
+                    }
+                }
+                .onFailure { onError(it.localizedMessage ?: "Network error while placing order.") }
+        }
+    }
+
+    fun login(email: String, pass: String, onSuccess: () -> Unit, onError: (String) -> Unit) {
+        viewModelScope.launch {
+            runCatching { api.login(LoginRequest(email.trim(), pass)) }
+                .onSuccess { res ->
+                    if (res.ok && !res.token.isNullOrBlank()) {
+                        currentToken = res.token
+                        store.saveToken(res.token)
+                        user = res.user
+                        loadHome()
+                        loadWishlist()
+                        onSuccess()
+                    } else {
+                        onError(res.error ?: "Invalid email or password.")
+                    }
+                }
+                .onFailure { onError("Sign in failed. Please check your email and password.") }
+        }
+    }
+
+    fun register(
+        name: String,
+        email: String,
+        pass: String,
+        onOtpRequired: (String) -> Unit,
+        onSuccess: () -> Unit,
+        onError: (String) -> Unit,
+    ) {
+        viewModelScope.launch {
+            runCatching { api.register(RegisterRequest(name.trim(), email.trim(), pass)) }
+                .onSuccess { res ->
+                    if (res.ok) {
+                        if (res.requiresOtp) {
+                            onOtpRequired(res.message ?: "Enter the 6-digit code sent to your email.")
+                        } else if (!res.token.isNullOrBlank()) {
+                            currentToken = res.token
+                            store.saveToken(res.token)
+                            user = res.user
+                            loadHome()
+                            onSuccess()
+                        }
+                    } else {
+                        onError(res.error ?: "Could not create account.")
+                    }
+                }
+                .onFailure { onError("Registration failed. Please try again.") }
+        }
+    }
+
+    fun verifyOtp(email: String, otp: String, onSuccess: () -> Unit, onError: (String) -> Unit) {
+        viewModelScope.launch {
+            runCatching { api.verifyOtp(VerifyOtpRequest(email.trim(), otp.trim())) }
+                .onSuccess { res ->
+                    if (res.ok && !res.token.isNullOrBlank()) {
+                        currentToken = res.token
+                        store.saveToken(res.token)
+                        user = res.user
+                        loadHome()
+                        onSuccess()
+                    } else {
+                        onError(res.error ?: "Invalid or expired code.")
+                    }
+                }
+                .onFailure { onError("Could not verify code.") }
+        }
+    }
+
+    fun logout() {
+        viewModelScope.launch {
+            runCatching { api.logout() }
+            currentToken = null
+            store.saveToken(null)
+            user = null
+            wishlistProducts = emptyList()
+            orders = emptyList()
+            notifications = emptyList()
+            loadHome()
+            showToast("Signed out")
+        }
+    }
+
+    fun loadWishlist() {
+        if (currentToken.isNullOrBlank()) return
+        viewModelScope.launch {
+            isLoadingWishlist = true
+            runCatching { api.getWishlist() }
+                .onSuccess { if (it.ok) wishlistProducts = it.products }
+            isLoadingWishlist = false
+        }
+    }
+
+    fun toggleWishlist(productId: Int) {
+        if (user == null) {
+            showToast("Sign in to save items to your wishlist.")
+            return
+        }
+        viewModelScope.launch {
+            runCatching { api.toggleWishlist(WishlistToggleRequest(productId)) }
+                .onSuccess { res ->
+                    if (res.ok) {
+                        selectedProduct = selectedProduct?.let {
+                            if (it.id == productId) it.copy(inWishlist = res.inWishlist) else it
+                        }
+                        homeProducts = homeProducts.map {
+                            if (it.id == productId) it.copy(inWishlist = res.inWishlist) else it
+                        }
+                        showToast(if (res.inWishlist) "Saved to wishlist" else "Removed from wishlist")
+                        loadWishlist()
+                    }
+                }
+        }
+    }
+
+    fun loadOrders() {
+        if (currentToken.isNullOrBlank()) return
+        viewModelScope.launch {
+            isLoadingOrders = true
+            runCatching { api.getOrders() }
+                .onSuccess { if (it.ok) orders = it.orders }
+            isLoadingOrders = false
+        }
+    }
+
+    fun loadOrderDetail(orderNumber: String) {
+        viewModelScope.launch {
+            selectedOrder = null
+            runCatching { api.getOrder(orderNumber) }
+                .onSuccess { if (it.ok) selectedOrder = it.order }
+                .onFailure { showToast("Order not found.") }
+        }
+    }
+
+    fun loadNotifications() {
+        if (currentToken.isNullOrBlank()) return
+        viewModelScope.launch {
+            isLoadingNotifications = true
+            runCatching { api.getNotifications() }
+                .onSuccess { res ->
+                    if (res.ok) {
+                        notifications = res.notifications
+                        user = user?.copy(unreadNotifications = res.unreadCount)
+                    }
+                }
+            isLoadingNotifications = false
+        }
+    }
+
+    fun markNotificationRead(id: Int) {
+        viewModelScope.launch {
+            runCatching { api.markNotificationRead(NotificationReadRequest(id)) }
+                .onSuccess { res ->
+                    if (res.ok) {
+                        notifications = notifications.map { if (it.id == id) it.copy(isRead = true) else it }
+                        user = user?.copy(unreadNotifications = res.unreadCount)
+                    }
+                }
+        }
+    }
+
+    fun markAllNotificationsRead() {
+        viewModelScope.launch {
+            runCatching { api.markAllNotificationsRead() }
+                .onSuccess { res ->
+                    if (res.ok) {
+                        notifications = notifications.map { it.copy(isRead = true) }
+                        user = user?.copy(unreadNotifications = 0)
+                    }
+                }
+        }
+    }
+
+    fun sendContact(
+        name: String,
+        email: String,
+        subject: String,
+        message: String,
+        onSuccess: (String) -> Unit,
+        onError: (String) -> Unit,
+    ) {
+        viewModelScope.launch {
+            runCatching { api.sendContact(ContactRequest(name, email, subject, message)) }
+                .onSuccess { res ->
+                    if (res.ok) onSuccess(res.message ?: "Message sent!")
+                    else onError(res.error ?: "Could not send message.")
+                }
+                .onFailure { onError("Network error. Please try again.") }
+        }
+    }
+}
