@@ -1,6 +1,21 @@
 <?php
+function appReleaseInfo(): array {
+ static $info=null;
+ if($info!==null)return $info;
+ $info=['versionName'=>'1.2.0','downloadUrl'=>'https://github.com/Zameermir7051/zillzill/releases/latest/download/zillzill-app.apk'];
+ $file=__DIR__.'/../app_version.json';
+ if(is_file($file)){
+  $raw=@file_get_contents($file);
+  $d=is_string($raw)?json_decode($raw,true):null;
+  if(is_array($d)){
+   if(!empty($d['versionName']))$info['versionName']=(string)$d['versionName'];
+   if(!empty($d['downloadUrl']))$info['downloadUrl']=(string)$d['downloadUrl'];
+  }
+ }
+ return $info;
+}
 function head(string $title,bool $admin=false): void {global $config;$u=$admin?meAdmin():me();$n=$u?unread((int)$u['id']):0;$topCats=$admin?[]:topCategories();
-?><!doctype html><html lang="en-IN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title><?=e($title)?> | ZillZill Clothes</title><link rel="icon" type="image/svg+xml" href="/assets/favicon.svg?v=2"><link rel="stylesheet" href="/style.css"><meta name="csrf-token" content="<?=e($_SESSION['csrf'])?>"><link rel="stylesheet" href="/live.css?v=nav14"><script defer src="/live.js?v=nav10"></script></head><body class="<?=$admin?'admin-body':''?>"><a class="skip" href="#main">Skip to content</a>
+?><!doctype html><html lang="en-IN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title><?=e($title)?> | ZillZill Clothes</title><link rel="icon" type="image/svg+xml" href="/assets/favicon.svg?v=2"><link rel="stylesheet" href="/style.css"><meta name="csrf-token" content="<?=e($_SESSION['csrf'])?>"><link rel="stylesheet" href="/live.css?v=nav14"><?php if(!$admin):?><link rel="stylesheet" href="/assets/app-banner.css?v=1"><script defer src="/assets/app-banner.js?v=1"></script><?php endif;?><script defer src="/live.js?v=nav10"></script></head><body class="<?=$admin?'admin-body':''?>"><a class="skip" href="#main">Skip to content</a>
 <?php if($admin): ?><header class="admin-header"><a class="logo brand-logo admin-brand-logo" href="/admin/index.php" aria-label="ZillZill Clothes Management"><img class="brand-logo-img" src="/assets/logo.svg?v=2" alt="ZillZill Clothes" width="58" height="48"><span class="admin-brand-tag">Management</span></a><div class="admin-head-links"><a href="/">View store</a><?php if($u&&$u['role']==='admin'):?><a href="/admin/index.php?page=notifications">Notifications <span class="live-badge" data-notify-count data-notify-scope="admin" <?=$n?'':'hidden'?>><?=$n?></span></a><form method="post" action="/admin/index.php"><?=csrf()?><input type="hidden" name="action" value="admin_logout"><button class="linkbutton">Sign out</button></form><?php endif;?></div></header>
 <?php else: ?>
 <div class="topbar">ZILLZILL CLOTHES · INDIA</div>
@@ -56,10 +71,57 @@ function head(string $title,bool $admin=false): void {global $config;$u=$admin?m
   </form>
   <div class="wrap"><div class="search-suggest-box" id="nav-search-suggest" hidden></div></div>
  </div>
-</header><?php endif;?>
+</header>
+<?php $zzApp=appReleaseInfo(); ?>
+<div class="zz-app-bar" id="zz-app-bar" role="region" aria-label="Download ZillZill Android app">
+ <div class="wrap zz-app-bar-inner">
+  <div class="zz-app-bar-left">
+   <span class="zz-app-bar-mark" aria-hidden="true">ZZ</span>
+   <div class="zz-app-bar-copy">
+    <span class="zz-app-bar-title">Get the ZillZill Clothes Android App</span>
+    <span class="zz-app-bar-sub">Synced bag &amp; wishlist, 1-tap Buy Now &amp; order updates · v<?=e($zzApp['versionName'])?></span>
+   </div>
+  </div>
+  <div class="zz-app-bar-actions">
+   <a class="zz-app-bar-btn" href="<?=e($zzApp['downloadUrl'])?>" download="zillzill-app.apk"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 19h16"/></svg>Download APK</a>
+   <button type="button" class="zz-app-bar-close" data-app-bar-close aria-label="Dismiss app download banner"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  </div>
+ </div>
+</div>
+<?php endif;?>
 <?php }
 function foot(bool $admin=false): void {
- if(!$admin):$topCats=topCategories();?><footer class="footer"><div class="wrap"><div class="footer-grid"><div><a class="logo brand-logo footer-brand-logo" href="/" aria-label="ZillZill Clothes"><img class="brand-logo-img" src="/assets/logo-light.svg?v=2" alt="ZillZill Clothes" width="90" height="74"></a><p>Thoughtful everyday style.</p></div><div><h3>Explore</h3><a href="/?page=shop">Shop all</a><?php foreach(array_slice($topCats,0,6) as $c):?><a href="<?=e(categoryUrl($c))?>"><?=e($c['name'])?></a><?php endforeach;?><a href="/?page=about">Our story</a></div><div><h3>Customer care</h3><a href="/?page=contact">Contact &amp; support</a><a href="/?page=order">Track order</a><a href="/?page=ticket">Track support ticket</a><a href="/?page=policy">Shipping &amp; returns</a><a href="/?page=privacy">Privacy</a></div><div><h3>Your account</h3><a href="/?page=account">Orders and profile</a><a href="/?page=tickets">Support tickets</a><a href="/?page=wishlist">Wishlist</a></div></div><small>© <?=date('Y')?> ZillZill Clothes.</small></div></footer>
+ if(!$admin):$topCats=topCategories();$zzApp=appReleaseInfo();if((string)($_GET['page']??'home')==='home'):?>
+<section class="wrap zz-app-banner-wrap" aria-label="Download ZillZill Android app">
+ <div class="zz-app-banner">
+  <div>
+   <div class="eyebrow">Mobile app · Android</div>
+   <h2>Shop faster on the ZillZill app</h2>
+   <p class="zz-app-banner-desc">Take ZillZill Clothes everywhere with a synced shopping bag &amp; wishlist, 1-tap Buy Now, live order tracking, and automatic in-app updates.</p>
+   <div class="zz-app-banner-perks">
+    <span>Synced bag &amp; wishlist</span>
+    <span>1-tap Buy Now</span>
+    <span>In-app updates</span>
+   </div>
+   <div class="zz-app-banner-cta">
+    <a class="btn accent" href="<?=e($zzApp['downloadUrl'])?>" download="zillzill-app.apk"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 19h16"/></svg>Download Android App</a>
+    <span class="zz-app-banner-meta">Direct APK · v<?=e($zzApp['versionName'])?> · Free</span>
+   </div>
+  </div>
+  <div class="zz-app-phone" aria-hidden="true">
+   <div class="zz-app-phone-top">
+    <span class="zz-app-phone-brand">ZZ</span>
+    <span class="zz-app-phone-badge">v<?=e($zzApp['versionName'])?></span>
+   </div>
+   <div class="zz-app-phone-card">
+    <strong>ZillZill Clothes</strong>
+    <span>Curated styles · Cash on delivery · Easy returns</span>
+   </div>
+   <div class="zz-app-phone-cta">Shop on Android</div>
+  </div>
+ </div>
+</section>
+<?php endif;?><footer class="footer"><div class="wrap"><div class="footer-grid"><div><a class="logo brand-logo footer-brand-logo" href="/" aria-label="ZillZill Clothes"><img class="brand-logo-img" src="/assets/logo-light.svg?v=2" alt="ZillZill Clothes" width="90" height="74"></a><p>Thoughtful everyday style.</p></div><div><h3>Explore</h3><a href="/?page=shop">Shop all</a><?php foreach(array_slice($topCats,0,6) as $c):?><a href="<?=e(categoryUrl($c))?>"><?=e($c['name'])?></a><?php endforeach;?><a href="/?page=about">Our story</a></div><div><h3>Customer care</h3><a href="/?page=contact">Contact &amp; support</a><a href="/?page=order">Track order</a><a href="/?page=ticket">Track support ticket</a><a href="/?page=policy">Shipping &amp; returns</a><a href="/?page=privacy">Privacy</a></div><div><h3>Your account</h3><a href="/?page=account">Orders and profile</a><a href="/?page=tickets">Support tickets</a><a href="/?page=wishlist">Wishlist</a><a href="<?=e(appReleaseInfo()['downloadUrl'])?>" download="zillzill-app.apk">Download Android app (APK)</a></div></div><small>© <?=date('Y')?> ZillZill Clothes.</small></div></footer>
 <div class="zz-modal" id="qv-modal" role="dialog" aria-modal="true" aria-labelledby="qv-title" hidden>
  <div class="zz-modal-panel qv-panel">
   <button type="button" class="zz-modal-close" data-qv-close aria-label="Close quick preview"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
