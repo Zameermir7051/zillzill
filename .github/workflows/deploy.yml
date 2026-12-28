@@ -25,7 +25,8 @@ jobs:
             **/.git*/**
             **/.github/**
             **/node_modules/**
+            app/**
             inc/config.php
             uploads/**
-            [invalid URL]
+            README.md
             setup.php
