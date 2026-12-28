@@ -62,6 +62,20 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
     var isLoadingOrders by mutableStateOf(false)
         private set
 
+    var addresses by mutableStateOf<List<AddressDto>>(emptyList())
+        private set
+    var isLoadingAddresses by mutableStateOf(false)
+        private set
+
+    var tickets by mutableStateOf<List<TicketSummaryDto>>(emptyList())
+        private set
+    var isLoadingTickets by mutableStateOf(false)
+        private set
+    var selectedTicket by mutableStateOf<TicketDetailDto?>(null)
+        private set
+    var isLoadingTicketDetail by mutableStateOf(false)
+        private set
+
     var notifications by mutableStateOf<List<NotificationDto>>(emptyList())
         private set
     var isLoadingNotifications by mutableStateOf(false)
@@ -116,11 +130,23 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun refreshMe() {
+        if (currentToken.isNullOrBlank()) return
+        viewModelScope.launch {
+            runCatching { api.me() }
+                .onSuccess { res ->
+                    if (res.ok && res.user != null) {
+                        user = res.user
+                    }
+                }
+        }
+    }
+
     fun loadShop(query: String = "", categorySlug: String = "", sort: String = "newest") {
         viewModelScope.launch {
             isLoadingShop = true
             shopDidYouMean = ""
-            runCatching { api.getProducts(query = query, categorySlug = categorySlug, sort = sort) }
+            runCatching { api.getProducts(query = query.trim(), categorySlug = categorySlug, sort = sort) }
                 .onSuccess { res ->
                     if (res.ok) {
                         shopProducts = res.products
@@ -324,9 +350,139 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
             user = null
             wishlistProducts = emptyList()
             orders = emptyList()
+            addresses = emptyList()
+            tickets = emptyList()
+            selectedTicket = null
             notifications = emptyList()
             loadHome()
             showToast("Signed out")
+        }
+    }
+
+    fun updateProfile(name: String, onSuccess: () -> Unit, onError: (String) -> Unit) {
+        viewModelScope.launch {
+            runCatching { api.updateProfile(ProfileUpdateRequest(name.trim())) }
+                .onSuccess { res ->
+                    if (res.ok && res.user != null) {
+                        user = res.user
+                        showToast(res.message ?: "Profile updated")
+                        onSuccess()
+                    } else {
+                        onError(res.error ?: "Could not update profile.")
+                    }
+                }
+                .onFailure { onError("Network error. Please try again.") }
+        }
+    }
+
+    fun loadAddresses() {
+        if (currentToken.isNullOrBlank()) return
+        viewModelScope.launch {
+            isLoadingAddresses = true
+            runCatching { api.getAddresses() }
+                .onSuccess { res ->
+                    if (res.ok) {
+                        addresses = res.addresses
+                        user = user?.copy(addressCount = res.addresses.size)
+                    }
+                }
+            isLoadingAddresses = false
+        }
+    }
+
+    fun saveAddress(req: AddressSaveRequest, onSuccess: () -> Unit, onError: (String) -> Unit) {
+        viewModelScope.launch {
+            runCatching { api.saveAddress(req) }
+                .onSuccess { res ->
+                    if (res.ok) {
+                        addresses = res.addresses
+                        user = user?.copy(addressCount = res.addresses.size)
+                        showToast(res.message ?: "Address saved")
+                        onSuccess()
+                    } else {
+                        onError(res.error ?: "Could not save address.")
+                    }
+                }
+                .onFailure { onError("Network error while saving address.") }
+        }
+    }
+
+    fun setDefaultAddress(id: Int) {
+        viewModelScope.launch {
+            runCatching { api.setDefaultAddress(AddressIdRequest(id)) }
+                .onSuccess { res ->
+                    if (res.ok) {
+                        addresses = res.addresses
+                        showToast("Default address updated")
+                    }
+                }
+        }
+    }
+
+    fun deleteAddress(id: Int) {
+        viewModelScope.launch {
+            runCatching { api.deleteAddress(AddressIdRequest(id)) }
+                .onSuccess { res ->
+                    if (res.ok) {
+                        addresses = res.addresses
+                        user = user?.copy(addressCount = res.addresses.size)
+                        showToast("Address removed")
+                    }
+                }
+        }
+    }
+
+    fun loadTickets() {
+        if (currentToken.isNullOrBlank()) return
+        viewModelScope.launch {
+            isLoadingTickets = true
+            runCatching { api.getTickets() }
+                .onSuccess { res ->
+                    if (res.ok) {
+                        tickets = res.tickets
+                        user = user?.copy(ticketCount = res.tickets.size)
+                    }
+                }
+            isLoadingTickets = false
+        }
+    }
+
+    fun loadTicketDetail(ticketNumber: String) {
+        if (currentToken.isNullOrBlank()) return
+        viewModelScope.launch {
+            isLoadingTicketDetail = true
+            selectedTicket = null
+            runCatching { api.getTicket(ticketNumber) }
+                .onSuccess { res ->
+                    if (res.ok && res.ticket != null) {
+                        selectedTicket = res.ticket
+                    } else {
+                        showToast(res.error ?: "Ticket not found.")
+                    }
+                }
+                .onFailure { showToast("Could not load support ticket.") }
+            isLoadingTicketDetail = false
+        }
+    }
+
+    fun replyTicket(
+        ticketNumber: String,
+        message: String,
+        onSuccess: () -> Unit,
+        onError: (String) -> Unit,
+    ) {
+        viewModelScope.launch {
+            runCatching { api.replyTicket(TicketReplyRequest(ticketNumber, message.trim())) }
+                .onSuccess { res ->
+                    if (res.ok && res.ticket != null) {
+                        selectedTicket = res.ticket
+                        loadTickets()
+                        onSuccess()
+                    } else {
+                        onError(res.error ?: "Could not send reply.")
+                    }
+                }
+                .onFailure { onError("Network error while sending reply.") }
         }
     }
 
@@ -425,14 +581,22 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         email: String,
         subject: String,
         message: String,
+        orderNumber: String = "",
         onSuccess: (String) -> Unit,
         onError: (String) -> Unit,
     ) {
         viewModelScope.launch {
-            runCatching { api.sendContact(ContactRequest(name, email, subject, message)) }
+            runCatching { api.sendContact(ContactRequest(name, email, subject, message, orderNumber.trim())) }
                 .onSuccess { res ->
-                    if (res.ok) onSuccess(res.message ?: "Message sent!")
-                    else onError(res.error ?: "Could not send message.")
+                    if (res.ok) {
+                        if (user != null) {
+                            loadTickets()
+                            refreshMe()
+                        }
+                        onSuccess(res.message ?: "Message sent!")
+                    } else {
+                        onError(res.error ?: "Could not send message.")
+                    }
                 }
                 .onFailure { onError("Network error. Please try again.") }
         }

@@ -169,6 +169,16 @@ fun ShopScreen(
                 placeholder = { Text("Search clothes, watches, footwear...") },
                 singleLine = true,
                 shape = RectangleShape,
+                trailingIcon = {
+                    if (query.isNotBlank()) {
+                        IconButton(onClick = {
+                            query = ""
+                            vm.loadShop(query = "", categorySlug = activeCat, sort = sort)
+                        }) {
+                            Icon(Icons.Outlined.Close, contentDescription = "Clear", tint = Muted)
+                        }
+                    }
+                },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { vm.loadShop(query = query, categorySlug = activeCat, sort = sort) }),
                 colors = OutlinedTextFieldDefaults.colors(
@@ -657,6 +667,10 @@ fun CheckoutScreen(
     onBack: () -> Unit,
     onOrderPlaced: (String) -> Unit,
 ) {
+    LaunchedEffect(vm.user?.id) {
+        if (vm.user != null) vm.loadAddresses()
+    }
+
     var name by remember { mutableStateOf(vm.user?.name ?: "") }
     var email by remember { mutableStateOf(vm.user?.email ?: "") }
     var phone by remember { mutableStateOf(vm.user?.phone ?: "") }
@@ -664,8 +678,22 @@ fun CheckoutScreen(
     var city by remember { mutableStateOf("") }
     var state by remember { mutableStateOf("") }
     var pin by remember { mutableStateOf("") }
+    var selectedAddressId by remember { mutableStateOf<Int?>(null) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var submitting by remember { mutableStateOf(false) }
+
+    LaunchedEffect(vm.addresses) {
+        if (address.isBlank() && vm.addresses.isNotEmpty()) {
+            val def = vm.addresses.firstOrNull { it.isDefault } ?: vm.addresses.first()
+            selectedAddressId = def.id
+            if (def.recipient.isNotBlank()) name = def.recipient
+            if (def.phone.isNotBlank()) phone = def.phone
+            address = def.address
+            city = def.city
+            state = def.region
+            pin = def.pin
+        }
+    }
 
     Column(modifier = Modifier.fillMaxSize().background(CanvasBg)) {
         Row(
@@ -688,6 +716,32 @@ fun CheckoutScreen(
                 item {
                     Box(Modifier.fillMaxWidth().background(ErrorBg).border(1.dp, ErrorRed).padding(12.dp)) {
                         Text(errorMsg!!, color = ErrorRed, fontSize = 13.sp)
+                    }
+                }
+            }
+            if (vm.addresses.isNotEmpty()) {
+                item {
+                    Column {
+                        Text("SAVED ADDRESSES", fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = Muted)
+                        Spacer(Modifier.height(6.dp))
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(vm.addresses, key = { it.id }) { a ->
+                                FilterChip(
+                                    selected = selectedAddressId == a.id,
+                                    onClick = {
+                                        selectedAddressId = a.id
+                                        if (a.recipient.isNotBlank()) name = a.recipient
+                                        if (a.phone.isNotBlank()) phone = a.phone
+                                        address = a.address
+                                        city = a.city
+                                        state = a.region
+                                        pin = a.pin
+                                    },
+                                    label = { Text("${a.label} · ${a.city}", fontSize = 12.sp) },
+                                    shape = RectangleShape,
+                                )
+                            }
+                        }
                     }
                 }
             }

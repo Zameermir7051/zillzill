@@ -52,6 +52,30 @@ interface ZillZillApi {
     @GET("mobile_api.php?action=me")
     suspend fun me(): MeResponse
 
+    @POST("mobile_api.php?action=profile_update")
+    suspend fun updateProfile(@Body body: ProfileUpdateRequest): MeResponse
+
+    @GET("mobile_api.php?action=addresses")
+    suspend fun getAddresses(): AddressesResponse
+
+    @POST("mobile_api.php?action=address_save")
+    suspend fun saveAddress(@Body body: AddressSaveRequest): AddressesResponse
+
+    @POST("mobile_api.php?action=address_default")
+    suspend fun setDefaultAddress(@Body body: AddressIdRequest): AddressesResponse
+
+    @POST("mobile_api.php?action=address_delete")
+    suspend fun deleteAddress(@Body body: AddressIdRequest): AddressesResponse
+
+    @GET("mobile_api.php?action=tickets")
+    suspend fun getTickets(): TicketsResponse
+
+    @GET("mobile_api.php?action=ticket")
+    suspend fun getTicket(@Query("number") ticketNumber: String): TicketDetailResponse
+
+    @POST("mobile_api.php?action=ticket_reply")
+    suspend fun replyTicket(@Body body: TicketReplyRequest): TicketDetailResponse
+
     @GET("mobile_api.php?action=wishlist")
     suspend fun getWishlist(): ProductsResponse
 

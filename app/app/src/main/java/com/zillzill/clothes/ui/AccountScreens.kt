@@ -26,6 +26,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.zillzill.clothes.data.AddressDto
+import com.zillzill.clothes.data.AddressSaveRequest
 import com.zillzill.clothes.data.formatInr
 import com.zillzill.clothes.ui.theme.*
 
@@ -84,11 +86,18 @@ fun AccountScreen(
     onLogin: () -> Unit,
     onRegister: () -> Unit,
     onOrders: () -> Unit,
+    onAddresses: () -> Unit,
     onWishlist: () -> Unit,
+    onTickets: () -> Unit,
     onNotifications: () -> Unit,
+    onEditProfile: () -> Unit,
     onContact: () -> Unit,
     onTrackOrder: (String) -> Unit,
 ) {
+    LaunchedEffect(vm.user?.id) {
+        if (vm.user != null) vm.refreshMe()
+    }
+
     var trackNumber by remember { mutableStateOf("") }
     LazyColumn(
         modifier = Modifier.fillMaxSize().background(CanvasBg),
@@ -101,13 +110,103 @@ fun AccountScreen(
         val u = vm.user
         if (u != null) {
             item {
-                Column(Modifier.fillMaxWidth().background(Color.White).border(1.dp, Line).padding(16.dp)) {
-                    Text(u.name, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Ink)
-                    Text(u.email, fontSize = 13.sp, color = Muted)
+                Row(
+                    modifier = Modifier.fillMaxWidth().background(Color.White).border(1.dp, Line).padding(16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(u.name, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Ink)
+                        Text(u.email, fontSize = 13.sp, color = Muted)
+                    }
+                    TextButton(onClick = onEditProfile) {
+                        Text("EDIT", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Accent)
+                    }
                 }
             }
-            item { AccountMenuItem("My orders", "View history & status", onOrders) }
+            val loyalty = u.loyalty
+            if (loyalty != null) {
+                item {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().background(Ink).padding(16.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                "ZILLZILL REWARDS",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.4.sp,
+                                color = Color(0xFFD9C3A3),
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .border(1.dp, Color(0xFFD9C3A3))
+                                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                            ) {
+                                Text(
+                                    loyalty.tier.uppercase(),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 1.sp,
+                                    color = Color.White,
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            "${loyalty.points} pts",
+                            fontFamily = FontFamily.Serif,
+                            fontSize = 26.sp,
+                            color = Color.White,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                "${loyalty.orders} order(s) · ${formatInr(loyalty.spentPaise)} spent",
+                                fontSize = 12.sp,
+                                color = Color(0xFFD9C3A3),
+                            )
+                            if (loyalty.refCode.isNotBlank()) {
+                                Text(
+                                    "Code: ${loyalty.refCode}",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.White,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            item {
+                AccountMenuItem(
+                    "My orders",
+                    if (u.orderCount > 0) "${u.orderCount} order(s) · View history & status" else "View history & status",
+                    onOrders,
+                )
+            }
+            item {
+                AccountMenuItem(
+                    "Saved addresses",
+                    if (u.addressCount > 0) "${u.addressCount} saved address(es)" else "Add or manage delivery addresses",
+                    onAddresses,
+                )
+            }
             item { AccountMenuItem("Wishlist", "${u.wishlistCount} saved items", onWishlist) }
+            item {
+                AccountMenuItem(
+                    "Support tickets",
+                    if (u.ticketCount > 0) "${u.ticketCount} ticket(s) · View replies" else "View your support requests",
+                    onTickets,
+                )
+            }
             item {
                 AccountMenuItem(
                     "Notifications",
@@ -115,7 +214,7 @@ fun AccountScreen(
                     onNotifications,
                 )
             }
-            item { AccountMenuItem("Contact & Support", "Get help from our team", onContact) }
+            item { AccountMenuItem("Contact & Support", "Open a new support ticket", onContact) }
             item {
                 Spacer(Modifier.height(6.dp))
                 SecondaryButton("SIGN OUT", onClick = { vm.logout() }, modifier = Modifier.fillMaxWidth())
@@ -125,7 +224,7 @@ fun AccountScreen(
                 Column(Modifier.fillMaxWidth().background(Color.White).border(1.dp, Line).padding(16.dp)) {
                     Text("Welcome to ZillZill Clothes", fontFamily = FontFamily.Serif, fontSize = 20.sp, color = Ink)
                     Spacer(Modifier.height(4.dp))
-                    Text("Sign in or create an account to view orders, wishlist, and notifications.", fontSize = 13.sp, color = Muted)
+                    Text("Sign in or create an account to view orders, saved addresses, rewards, wishlist, and support tickets.", fontSize = 13.sp, color = Muted)
                     Spacer(Modifier.height(14.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                         PrimaryButton("SIGN IN", onClick = onLogin, modifier = Modifier.weight(1f))
@@ -173,11 +272,444 @@ private fun AccountMenuItem(title: String, subtitle: String, onClick: () -> Unit
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column {
+        Column(Modifier.weight(1f)) {
             Text(title, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Ink)
             Text(subtitle, fontSize = 12.sp, color = Muted)
         }
         Text("›", fontSize = 22.sp, color = Muted)
+    }
+}
+
+@Composable
+fun EditProfileScreen(
+    vm: StoreViewModel,
+    onBack: () -> Unit,
+) {
+    val u = vm.user
+    var name by remember(u?.id) { mutableStateOf(u?.name ?: "") }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+    var saving by remember { mutableStateOf(false) }
+
+    Column(modifier = Modifier.fillMaxSize().background(CanvasBg)) {
+        SimpleTopBar("Edit profile", onBack)
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (!errorMsg.isNullOrBlank()) {
+                Box(Modifier.fillMaxWidth().background(ErrorBg).border(1.dp, ErrorRed).padding(12.dp)) {
+                    Text(errorMsg!!, color = ErrorRed, fontSize = 13.sp)
+                }
+            }
+            OutlinedTextField(
+                value = u?.email ?: "",
+                onValueChange = {},
+                enabled = false,
+                label = { Text("Email address") },
+                singleLine = true,
+                shape = RectangleShape,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text("Full name") },
+                singleLine = true,
+                shape = RectangleShape,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            PrimaryButton(
+                text = if (saving) "SAVING..." else "SAVE CHANGES",
+                enabled = !saving,
+                onClick = {
+                    errorMsg = null
+                    saving = true
+                    vm.updateProfile(
+                        name = name,
+                        onSuccess = { saving = false; onBack() },
+                        onError = { err -> saving = false; errorMsg = err },
+                    )
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+@Composable
+fun AddressesScreen(
+    vm: StoreViewModel,
+    onBack: () -> Unit,
+) {
+    LaunchedEffect(Unit) { vm.loadAddresses() }
+
+    var showForm by remember { mutableStateOf(false) }
+    var editId by remember { mutableStateOf(0) }
+    var label by remember { mutableStateOf("Home") }
+    var recipient by remember { mutableStateOf(vm.user?.name ?: "") }
+    var phone by remember { mutableStateOf(vm.user?.phone ?: "") }
+    var address by remember { mutableStateOf("") }
+    var city by remember { mutableStateOf("") }
+    var region by remember { mutableStateOf("") }
+    var pin by remember { mutableStateOf("") }
+    var isDefault by remember { mutableStateOf(true) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+    var saving by remember { mutableStateOf(false) }
+
+    fun openForm(existing: AddressDto? = null) {
+        errorMsg = null
+        if (existing != null) {
+            editId = existing.id
+            label = existing.label
+            recipient = existing.recipient
+            phone = existing.phone
+            address = existing.address
+            city = existing.city
+            region = existing.region
+            pin = existing.pin
+            isDefault = existing.isDefault
+        } else {
+            editId = 0
+            label = "Home"
+            recipient = vm.user?.name ?: ""
+            phone = vm.user?.phone ?: ""
+            address = ""
+            city = ""
+            region = ""
+            pin = ""
+            isDefault = vm.addresses.isEmpty()
+        }
+        showForm = true
+    }
+
+    Column(modifier = Modifier.fillMaxSize().background(CanvasBg)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { if (showForm) showForm = false else onBack() }) {
+                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = Ink)
+                }
+                Text(
+                    if (showForm) (if (editId > 0) "Edit address" else "Add address") else "Saved addresses",
+                    fontFamily = FontFamily.Serif,
+                    fontSize = 22.sp,
+                    color = Ink,
+                )
+            }
+            if (!showForm) {
+                TextButton(onClick = { openForm(null) }) {
+                    Text("+ ADD", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Accent)
+                }
+            }
+        }
+        HorizontalDivider(color = Line)
+
+        if (showForm) {
+            LazyColumn(
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (!errorMsg.isNullOrBlank()) {
+                    item {
+                        Box(Modifier.fillMaxWidth().background(ErrorBg).border(1.dp, ErrorRed).padding(12.dp)) {
+                            Text(errorMsg!!, color = ErrorRed, fontSize = 13.sp)
+                        }
+                    }
+                }
+                item { OutlinedTextField(label, { label = it }, label = { Text("Label (e.g. Home, Work)") }, singleLine = true, shape = RectangleShape, modifier = Modifier.fillMaxWidth()) }
+                item { OutlinedTextField(recipient, { recipient = it }, label = { Text("Recipient full name") }, singleLine = true, shape = RectangleShape, modifier = Modifier.fillMaxWidth()) }
+                item { OutlinedTextField(phone, { phone = it }, label = { Text("Phone number") }, singleLine = true, shape = RectangleShape, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), modifier = Modifier.fillMaxWidth()) }
+                item { OutlinedTextField(address, { address = it }, label = { Text("Street address / Landmark") }, shape = RectangleShape, modifier = Modifier.fillMaxWidth()) }
+                item {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(city, { city = it }, label = { Text("City") }, singleLine = true, shape = RectangleShape, modifier = Modifier.weight(1f))
+                        OutlinedTextField(pin, { if (it.length <= 6) pin = it.filter(Char::isDigit) }, label = { Text("PIN code") }, singleLine = true, shape = RectangleShape, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(0.7f))
+                    }
+                }
+                item { OutlinedTextField(region, { region = it }, label = { Text("State / Region (optional)") }, singleLine = true, shape = RectangleShape, modifier = Modifier.fillMaxWidth()) }
+                item {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { isDefault = !isDefault }) {
+                        Checkbox(checked = isDefault, onCheckedChange = { isDefault = it })
+                        Text("Set as default delivery address", fontSize = 13.sp, color = Ink)
+                    }
+                }
+                item {
+                    PrimaryButton(
+                        text = if (saving) "SAVING..." else "SAVE ADDRESS",
+                        enabled = !saving,
+                        onClick = {
+                            errorMsg = null
+                            saving = true
+                            vm.saveAddress(
+                                AddressSaveRequest(
+                                    id = editId,
+                                    label = label.ifBlank { "Home" },
+                                    recipient = recipient,
+                                    phone = phone,
+                                    address = address,
+                                    city = city,
+                                    region = region,
+                                    pin = pin,
+                                    isDefault = isDefault,
+                                ),
+                                onSuccess = { saving = false; showForm = false },
+                                onError = { err -> saving = false; errorMsg = err },
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        } else if (vm.isLoadingAddresses) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = Ink)
+            }
+        } else if (vm.addresses.isEmpty()) {
+            Box(Modifier.padding(16.dp)) {
+                EmptyBox(
+                    title = "No saved addresses",
+                    subtitle = "Save your delivery address for faster checkout.",
+                    actionLabel = "Add address",
+                    onAction = { openForm(null) },
+                )
+            }
+        } else {
+            LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(vm.addresses, key = { it.id }) { a ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color.White)
+                            .border(1.dp, if (a.isDefault) Ink else Line)
+                            .padding(14.dp),
+                    ) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text(a.label.uppercase(), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = Accent)
+                            if (a.isDefault) {
+                                Surface(color = Ink) {
+                                    Text("DEFAULT", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text(a.recipient, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Ink)
+                        Text(
+                            buildString {
+                                append(a.address)
+                                if (a.city.isNotBlank()) append(", ${a.city}")
+                                if (a.region.isNotBlank()) append(", ${a.region}")
+                                if (a.pin.isNotBlank()) append(" - ${a.pin}")
+                            },
+                            fontSize = 13.sp,
+                            color = Muted,
+                        )
+                        Text("Phone: ${a.phone}", fontSize = 12.sp, color = Muted)
+                        Spacer(Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            if (!a.isDefault) {
+                                Text(
+                                    "Set default",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Ink,
+                                    modifier = Modifier.clickable { vm.setDefaultAddress(a.id) },
+                                )
+                            }
+                            Text(
+                                "Edit",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Accent,
+                                modifier = Modifier.clickable { openForm(a) },
+                            )
+                            Text(
+                                "Delete",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = ErrorRed,
+                                modifier = Modifier.clickable { vm.deleteAddress(a.id) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun TicketsScreen(
+    vm: StoreViewModel,
+    onBack: () -> Unit,
+    onNewTicket: () -> Unit,
+    onTicketClick: (String) -> Unit,
+) {
+    LaunchedEffect(Unit) { vm.loadTickets() }
+    Column(modifier = Modifier.fillMaxSize().background(CanvasBg)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = Ink)
+                }
+                Text("Support tickets", fontFamily = FontFamily.Serif, fontSize = 22.sp, color = Ink)
+            }
+            TextButton(onClick = onNewTicket) {
+                Text("+ NEW", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Accent)
+            }
+        }
+        HorizontalDivider(color = Line)
+
+        if (vm.isLoadingTickets) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = Ink)
+            }
+        } else if (vm.tickets.isEmpty()) {
+            Box(Modifier.padding(16.dp)) {
+                EmptyBox(
+                    title = "No support tickets yet",
+                    subtitle = "Need help with an order or product? Open a support ticket and track replies here.",
+                    actionLabel = "New ticket",
+                    onAction = onNewTicket,
+                )
+            }
+        } else {
+            LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(vm.tickets, key = { it.id }) { t ->
+                    val statusColor = when (t.status.lowercase()) {
+                        "answered" -> SuccessGreen
+                        "closed" -> Muted
+                        else -> Accent
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color.White)
+                            .border(1.dp, Line)
+                            .clickable { onTicketClick(t.ticketNumber) }
+                            .padding(14.dp),
+                    ) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(t.ticketNumber, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Ink)
+                            Text(t.statusLabel.uppercase(), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = statusColor)
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Text(t.subject, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = Ink)
+                        if (t.orderNumber.isNotBlank()) {
+                            Text("Order: ${t.orderNumber}", fontSize = 12.sp, color = Muted)
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("${t.replyCount} message(s)", fontSize = 11.sp, color = Muted)
+                            Text(t.updatedAt.ifBlank { t.createdAt }, fontSize = 11.sp, color = Muted)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun TicketDetailScreen(
+    vm: StoreViewModel,
+    ticketNumber: String,
+    onBack: () -> Unit,
+) {
+    LaunchedEffect(ticketNumber) { vm.loadTicketDetail(ticketNumber) }
+    val t = vm.selectedTicket
+    var replyText by remember { mutableStateOf("") }
+    var sending by remember { mutableStateOf(false) }
+    var errMsg by remember { mutableStateOf<String?>(null) }
+
+    Column(modifier = Modifier.fillMaxSize().background(CanvasBg)) {
+        SimpleTopBar("Ticket $ticketNumber", onBack)
+        if (vm.isLoadingTicketDetail || t == null) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = Ink)
+            }
+            return@Column
+        }
+
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            item {
+                Column(Modifier.fillMaxWidth().background(Color.White).border(1.dp, Line).padding(14.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(t.ticketNumber, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Ink)
+                        Text(t.statusLabel.uppercase(), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Accent)
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(t.subject, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Ink)
+                    if (t.orderNumber.isNotBlank()) {
+                        Text("Order: ${t.orderNumber}", fontSize = 12.sp, color = Muted)
+                    }
+                }
+            }
+            items(t.replies, key = { it.id }) { r ->
+                val isAdmin = r.senderType.equals("admin", ignoreCase = true)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(if (isAdmin) Color(0xFFFFF8F0) else Color.White)
+                        .border(1.dp, if (isAdmin) Accent else Line)
+                        .padding(14.dp),
+                ) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(
+                            if (isAdmin) "${r.senderName} · Support" else r.senderName,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                            color = if (isAdmin) Accent else Ink,
+                        )
+                        Text(r.createdAt, fontSize = 11.sp, color = Muted)
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(r.message, fontSize = 13.sp, color = Ink, lineHeight = 19.sp)
+                }
+            }
+        }
+
+        if (!t.status.equals("closed", ignoreCase = true)) {
+            Surface(shadowElevation = 6.dp, color = Color.White) {
+                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (!errMsg.isNullOrBlank()) {
+                        Text(errMsg!!, color = ErrorRed, fontSize = 12.sp)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = replyText,
+                            onValueChange = { replyText = it },
+                            placeholder = { Text("Write a reply...") },
+                            maxLines = 3,
+                            shape = RectangleShape,
+                            modifier = Modifier.weight(1f),
+                        )
+                        PrimaryButton(
+                            text = if (sending) "..." else "SEND",
+                            enabled = !sending && replyText.isNotBlank(),
+                            onClick = {
+                                errMsg = null
+                                sending = true
+                                vm.replyTicket(
+                                    ticketNumber = t.ticketNumber,
+                                    message = replyText,
+                                    onSuccess = { sending = false; replyText = "" },
+                                    onError = { e -> sending = false; errMsg = e },
+                                )
+                            },
+                            modifier = Modifier.height(54.dp),
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -503,6 +1035,7 @@ fun NotificationsScreen(
 fun ContactScreen(vm: StoreViewModel, onBack: () -> Unit) {
     var name by remember { mutableStateOf(vm.user?.name ?: "") }
     var email by remember { mutableStateOf(vm.user?.email ?: "") }
+    var orderNumber by remember { mutableStateOf("") }
     var subject by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
     var status by remember { mutableStateOf<String?>(null) }
@@ -511,35 +1044,51 @@ fun ContactScreen(vm: StoreViewModel, onBack: () -> Unit) {
 
     Column(modifier = Modifier.fillMaxSize().background(CanvasBg)) {
         SimpleTopBar("Contact & Support", onBack)
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (!status.isNullOrBlank()) {
-                Box(
-                    Modifier.fillMaxWidth()
-                        .background(if (isErr) ErrorBg else SuccessBg)
-                        .border(1.dp, if (isErr) ErrorRed else SuccessGreen)
-                        .padding(12.dp)
-                ) {
-                    Text(status!!, color = if (isErr) ErrorRed else SuccessGreen, fontSize = 13.sp)
+                item {
+                    Box(
+                        Modifier.fillMaxWidth()
+                            .background(if (isErr) ErrorBg else SuccessBg)
+                            .border(1.dp, if (isErr) ErrorRed else SuccessGreen)
+                            .padding(12.dp)
+                    ) {
+                        Text(status!!, color = if (isErr) ErrorRed else SuccessGreen, fontSize = 13.sp)
+                    }
                 }
             }
-            OutlinedTextField(name, { name = it }, label = { Text("Full name") }, singleLine = true, shape = RectangleShape, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(email, { email = it }, label = { Text("Email address") }, singleLine = true, shape = RectangleShape, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(subject, { subject = it }, label = { Text("Subject") }, singleLine = true, shape = RectangleShape, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(message, { message = it }, label = { Text("How can we help?") }, minLines = 4, shape = RectangleShape, modifier = Modifier.fillMaxWidth())
-            PrimaryButton(
-                text = if (sending) "SENDING..." else "SEND MESSAGE",
-                enabled = !sending,
-                onClick = {
-                    sending = true
-                    status = null
-                    vm.sendContact(
-                        name, email, subject.ifBlank { "App Support Request" }, message,
-                        onSuccess = { msg -> sending = false; isErr = false; status = msg; message = ""; subject = "" },
-                        onError = { err -> sending = false; isErr = true; status = err },
-                    )
-                },
-                modifier = Modifier.fillMaxWidth(),
-            )
+            item { OutlinedTextField(name, { name = it }, label = { Text("Full name") }, singleLine = true, shape = RectangleShape, modifier = Modifier.fillMaxWidth()) }
+            item { OutlinedTextField(email, { email = it }, label = { Text("Email address") }, singleLine = true, shape = RectangleShape, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), modifier = Modifier.fillMaxWidth()) }
+            item { OutlinedTextField(orderNumber, { orderNumber = it }, label = { Text("Order number (optional)") }, placeholder = { Text("ZZ-XXXXXXXXXXXX") }, singleLine = true, shape = RectangleShape, modifier = Modifier.fillMaxWidth()) }
+            item { OutlinedTextField(subject, { subject = it }, label = { Text("Subject") }, singleLine = true, shape = RectangleShape, modifier = Modifier.fillMaxWidth()) }
+            item { OutlinedTextField(message, { message = it }, label = { Text("How can we help?") }, minLines = 4, shape = RectangleShape, modifier = Modifier.fillMaxWidth()) }
+            item {
+                PrimaryButton(
+                    text = if (sending) "SENDING..." else "SEND MESSAGE",
+                    enabled = !sending,
+                    onClick = {
+                        sending = true
+                        status = null
+                        vm.sendContact(
+                            name = name,
+                            email = email,
+                            subject = subject.ifBlank { "App Support Request" },
+                            message = message,
+                            orderNumber = orderNumber,
+                            onSuccess = { msg ->
+                                sending = false
+                                isErr = false
+                                status = msg
+                                message = ""
+                                subject = ""
+                                orderNumber = ""
+                            },
+                            onError = { err -> sending = false; isErr = true; status = err },
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
     }
 }

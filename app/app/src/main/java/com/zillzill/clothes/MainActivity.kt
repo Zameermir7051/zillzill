@@ -214,10 +214,44 @@ private fun ZillZillApp(vm: StoreViewModel = viewModel()) {
                     onLogin = { navController.navigate("login") },
                     onRegister = { navController.navigate("register") },
                     onOrders = { navController.navigate("orders") },
+                    onAddresses = { navController.navigate("addresses") },
                     onWishlist = { navController.navigate("wishlist") },
+                    onTickets = { navController.navigate("tickets") },
                     onNotifications = { navController.navigate("notifications") },
+                    onEditProfile = { navController.navigate("edit_profile") },
                     onContact = { navController.navigate("contact") },
                     onTrackOrder = { num -> navController.navigate("order/${Uri.encode(num)}") },
+                )
+            }
+            composable("edit_profile") {
+                EditProfileScreen(
+                    vm = vm,
+                    onBack = { navController.popBackStack() },
+                )
+            }
+            composable("addresses") {
+                AddressesScreen(
+                    vm = vm,
+                    onBack = { navController.popBackStack() },
+                )
+            }
+            composable("tickets") {
+                TicketsScreen(
+                    vm = vm,
+                    onBack = { navController.popBackStack() },
+                    onNewTicket = { navController.navigate("contact") },
+                    onTicketClick = { num -> navController.navigate("ticket/${Uri.encode(num)}") },
+                )
+            }
+            composable(
+                route = "ticket/{number}",
+                arguments = listOf(navArgument("number") { type = NavType.StringType }),
+            ) { entry ->
+                val num = entry.arguments?.getString("number") ?: ""
+                TicketDetailScreen(
+                    vm = vm,
+                    ticketNumber = num,
+                    onBack = { navController.popBackStack() },
                 )
             }
             composable("login") {

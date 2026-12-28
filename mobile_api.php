@@ -89,9 +89,83 @@ function mobileRequireUser(): array {
     return $u;
 }
 
+function mobileUserAddresses(int $uid): array {
+    try {
+        $rows = all('SELECT * FROM customer_addresses WHERE user_id=? ORDER BY is_default DESC, id DESC', [$uid]);
+    } catch (Throwable $e) {
+        return [];
+    }
+    return array_map(fn($a) => [
+        'id' => (int)$a['id'],
+        'label' => (string)($a['label'] ?? 'Home'),
+        'recipient' => (string)($a['recipient'] ?? ''),
+        'phone' => (string)($a['phone'] ?? ''),
+        'address' => (string)($a['address'] ?? ''),
+        'city' => (string)($a['city'] ?? ''),
+        'region' => (string)($a['region'] ?? ''),
+        'pin' => (string)($a['pin'] ?? ''),
+        'isDefault' => !empty($a['is_default']),
+    ], $rows);
+}
+
+function mobileTicketDetailPayload(array $t): array {
+    $replies = supportReplies((int)$t['id']);
+    $replyOut = array_map(fn($r) => [
+        'id' => (int)$r['id'],
+        'senderType' => (string)($r['sender_type'] ?? 'customer'),
+        'senderName' => (string)($r['sender_name'] ?? 'Customer'),
+        'message' => (string)($r['message'] ?? ''),
+        'createdAt' => (string)($r['created_at'] ?? ''),
+    ], $replies);
+    $status = (string)($t['status'] ?? 'open');
+    return [
+        'id' => (int)$t['id'],
+        'ticketNumber' => (string)$t['ticket_number'],
+        'orderNumber' => (string)($t['order_number'] ?? ''),
+        'subject' => (string)$t['subject'],
+        'status' => $status,
+        'statusLabel' => supportStatusLabel($status),
+        'createdAt' => (string)($t['created_at'] ?? ''),
+        'updatedAt' => (string)($t['updated_at'] ?? ''),
+        'replies' => $replyOut,
+    ];
+}
+
 function mobileUserPayload(array $u): array {
     $uid = (int)$u['id'];
     $wishCount = (int)scalar('SELECT COUNT(*) FROM wishlist WHERE user_id=?', [$uid]);
+    $orderCount = (int)scalar('SELECT COUNT(*) FROM orders WHERE user_id=?', [$uid]);
+    $addressCount = 0;
+    try {
+        $addressCount = (int)scalar('SELECT COUNT(*) FROM customer_addresses WHERE user_id=?', [$uid]);
+    } catch (Throwable $e) {
+        $addressCount = 0;
+    }
+    $ticketCount = 0;
+    try {
+        $ticketCount = count(supportUserTickets($u));
+    } catch (Throwable $e) {
+        $ticketCount = 0;
+    }
+    $loyalty = [
+        'points' => 0,
+        'spentPaise' => 0,
+        'orders' => $orderCount,
+        'tier' => 'Bronze',
+        'refCode' => '',
+    ];
+    try {
+        $ls = userLoyaltySummary($u);
+        $loyalty = [
+            'points' => (int)($ls['points'] ?? 0),
+            'spentPaise' => (int)($ls['spent_paise'] ?? 0),
+            'orders' => (int)($ls['orders'] ?? $orderCount),
+            'tier' => (string)($ls['tier'] ?? 'Bronze'),
+            'refCode' => (string)($ls['ref_code'] ?? ''),
+        ];
+    } catch (Throwable $e) {
+        // Fallback to default loyalty summary
+    }
     return [
         'id' => $uid,
         'name' => (string)$u['name'],
@@ -100,6 +174,10 @@ function mobileUserPayload(array $u): array {
         'role' => (string)($u['role'] ?? 'customer'),
         'unreadNotifications' => unread($uid),
         'wishlistCount' => $wishCount,
+        'orderCount' => $orderCount,
+        'addressCount' => $addressCount,
+        'ticketCount' => $ticketCount,
+        'loyalty' => $loyalty,
     ];
 }
 
@@ -192,31 +270,16 @@ try {
             $limit = min(40, max(1, (int)($_GET['limit'] ?? 20)));
             $offset = ($page - 1) * $limit;
 
-            $where = ['p.active=1', 'c.active=1'];
-            $args = [];
             $selectedCat = null;
+            $explicitCatId = 0;
             $subcats = [];
 
             if ($catSlug !== '') {
                 $selectedCat = findCategoryBySlug($catSlug);
                 if ($selectedCat) {
-                    $ids = categoryTreeIds((int)$selectedCat['id']);
-                    if ($ids) {
-                        $in = implode(',', array_fill(0, count($ids), '?'));
-                        $where[] = "p.category_id IN ($in)";
-                        $args = array_merge($args, $ids);
-                    }
-                    $subcats = array_map(fn($s) => mobileCategoryPayload($s, false), subCategories((int)$selectedCat['id']));
+                    $explicitCatId = (int)$selectedCat['id'];
+                    $subcats = array_map(fn($s) => mobileCategoryPayload($s, false), subCategories($explicitCatId));
                 }
-            }
-
-            $didYouMean = '';
-            $searchWhere = $where;
-            $searchArgs = $args;
-            if ($qText !== '') {
-                $like = '%'.$qText.'%';
-                $searchWhere[] = '(p.name LIKE ? OR p.description LIKE ? OR p.color LIKE ? OR c.name LIKE ?)';
-                array_push($searchArgs, $like, $like, $like, $like);
             }
 
             $order = match ($sort) {
@@ -225,19 +288,45 @@ try {
                 default => 'p.id DESC',
             };
 
-            $sqlWhere = implode(' AND ', $searchWhere);
-            $rows = all("SELECT p.* FROM products p JOIN categories c ON c.id=p.category_id WHERE $sqlWhere ORDER BY $order LIMIT $limit OFFSET $offset", $searchArgs);
+            $runSearch = function (string $searchStr, int $catId, int $lim, int $off) use ($order): array {
+                $where = 'p.active=1 AND c.active=1';
+                $args = [];
+                $sm = catalogResolveSmartSearch($searchStr, $catId);
+                $eCat = (int)($sm['category_id'] ?? $catId);
+                $aCat = $sm['auto_category'] ?? null;
+
+                if ($eCat > 0) {
+                    $cIds = categoryTreeIds($eCat);
+                    if ($cIds) {
+                        $in = implode(',', array_fill(0, count($cIds), '?'));
+                        $where .= " AND p.category_id IN ($in)";
+                        $args = array_merge($args, $cIds);
+                    }
+                }
+
+                $remTokens = $sm['remaining_tokens'] ?? [];
+                if (!empty($remTokens)) {
+                    [$sClause, $sArgs] = catalogSearchClause($searchStr, $remTokens);
+                    $where .= $sClause;
+                    $args = array_merge($args, $sArgs);
+                } elseif ($searchStr !== '' && !$aCat) {
+                    [$sClause, $sArgs] = catalogSearchClause($searchStr);
+                    $where .= $sClause;
+                    $args = array_merge($args, $sArgs);
+                }
+
+                $sql = "SELECT p.* FROM products p JOIN categories c ON c.id=p.category_id LEFT JOIN categories pc ON pc.id=c.parent_id WHERE $where ORDER BY $order LIMIT $lim OFFSET $off";
+                return all($sql, $args);
+            };
+
+            $didYouMean = '';
+            $rows = $runSearch($qText, $explicitCatId, $limit, $offset);
 
             if ($qText !== '' && empty($rows) && $page === 1) {
                 $sug = (string)(suggestSearchQuery($qText) ?? '');
                 if ($sug !== '') {
                     $didYouMean = $sug;
-                    $like2 = '%'.$sug.'%';
-                    $fallbackWhere = $where;
-                    $fallbackArgs = $args;
-                    $fallbackWhere[] = '(p.name LIKE ? OR p.description LIKE ? OR p.color LIKE ? OR c.name LIKE ?)';
-                    array_push($fallbackArgs, $like2, $like2, $like2, $like2);
-                    $rows = all("SELECT p.* FROM products p JOIN categories c ON c.id=p.category_id WHERE ".implode(' AND ', $fallbackWhere)." ORDER BY $order LIMIT $limit", $fallbackArgs);
+                    $rows = $runSearch($sug, $explicitCatId, $limit, 0);
                 }
             }
 
@@ -396,6 +485,157 @@ try {
         case 'me': {
             $u = mobileRequireUser();
             mobileJson(['ok' => true, 'user' => mobileUserPayload($u)]);
+        }
+
+        case 'profile_update': {
+            if ($method !== 'POST') mobileJson(['ok' => false, 'error' => 'POST required.'], 405);
+            $u = mobileRequireUser();
+            $b = mobileBody();
+            $name = trim((string)($b['name'] ?? ''));
+            if ($name === '' || strlen($name) > 120) {
+                mobileJson(['ok' => false, 'error' => 'Enter a valid full name.'], 400);
+            }
+            q('UPDATE users SET name=? WHERE id=?', [$name, (int)$u['id']]);
+            $fresh = one('SELECT * FROM users WHERE id=?', [(int)$u['id']]) ?: $u;
+            mobileJson(['ok' => true, 'user' => mobileUserPayload($fresh), 'message' => 'Profile updated.']);
+        }
+
+        case 'addresses': {
+            $u = mobileRequireUser();
+            mobileJson(['ok' => true, 'addresses' => mobileUserAddresses((int)$u['id'])]);
+        }
+
+        case 'address_save': {
+            if ($method !== 'POST') mobileJson(['ok' => false, 'error' => 'POST required.'], 405);
+            $u = mobileRequireUser();
+            $uid = (int)$u['id'];
+            $b = mobileBody();
+            $id = max(0, (int)($b['id'] ?? 0));
+            $label = substr(trim((string)($b['label'] ?? 'Home')) ?: 'Home', 0, 40);
+            $recipient = substr(trim((string)($b['recipient'] ?? '')), 0, 120);
+            $phone = substr(trim((string)($b['phone'] ?? '')), 0, 30);
+            $address = substr(trim((string)($b['address'] ?? '')), 0, 255);
+            $city = substr(trim((string)($b['city'] ?? '')), 0, 80);
+            $region = substr(trim((string)($b['region'] ?? '')), 0, 80);
+            $pin = trim((string)($b['pin'] ?? ''));
+            $isDefault = !empty($b['isDefault']) ? 1 : 0;
+
+            if ($recipient === '' || strlen($phone) < 7 || $address === '' || $city === '' || !preg_match('/^\d{6}$/', $pin)) {
+                mobileJson(['ok' => false, 'error' => 'Please enter recipient name, phone, address, city, and 6-digit PIN code.'], 400);
+            }
+
+            $existingCount = (int)scalar('SELECT COUNT(*) FROM customer_addresses WHERE user_id=?', [$uid]);
+            if ($id === 0 && $existingCount >= 20) {
+                mobileJson(['ok' => false, 'error' => 'You can save up to 20 addresses.'], 400);
+            }
+            if ($existingCount === 0) {
+                $isDefault = 1;
+            }
+            if ($isDefault === 1) {
+                q('UPDATE customer_addresses SET is_default=0 WHERE user_id=?', [$uid]);
+            }
+
+            if ($id > 0) {
+                $own = one('SELECT id FROM customer_addresses WHERE id=? AND user_id=?', [$id, $uid]);
+                if (!$own) mobileJson(['ok' => false, 'error' => 'Address not found.'], 404);
+                q(
+                    'UPDATE customer_addresses SET label=?, recipient=?, phone=?, address=?, city=?, region=?, pin=?, is_default=? WHERE id=? AND user_id=?',
+                    [$label, $recipient, $phone, $address, $city, $region, $pin, $isDefault, $id, $uid]
+                );
+            } else {
+                q(
+                    'INSERT INTO customer_addresses(user_id, label, recipient, phone, address, city, region, pin, is_default) VALUES (?,?,?,?,?,?,?,?,?)',
+                    [$uid, $label, $recipient, $phone, $address, $city, $region, $pin, $isDefault]
+                );
+            }
+            mobileJson(['ok' => true, 'addresses' => mobileUserAddresses($uid), 'message' => 'Address saved.']);
+        }
+
+        case 'address_default': {
+            if ($method !== 'POST') mobileJson(['ok' => false, 'error' => 'POST required.'], 405);
+            $u = mobileRequireUser();
+            $uid = (int)$u['id'];
+            $b = mobileBody();
+            $id = max(0, (int)($b['id'] ?? 0));
+            $own = one('SELECT id FROM customer_addresses WHERE id=? AND user_id=?', [$id, $uid]);
+            if (!$own) mobileJson(['ok' => false, 'error' => 'Address not found.'], 404);
+            q('UPDATE customer_addresses SET is_default=0 WHERE user_id=?', [$uid]);
+            q('UPDATE customer_addresses SET is_default=1 WHERE id=? AND user_id=?', [$id, $uid]);
+            mobileJson(['ok' => true, 'addresses' => mobileUserAddresses($uid), 'message' => 'Default address updated.']);
+        }
+
+        case 'address_delete': {
+            if ($method !== 'POST') mobileJson(['ok' => false, 'error' => 'POST required.'], 405);
+            $u = mobileRequireUser();
+            $uid = (int)$u['id'];
+            $b = mobileBody();
+            $id = max(0, (int)($b['id'] ?? 0));
+            $own = one('SELECT id, is_default FROM customer_addresses WHERE id=? AND user_id=?', [$id, $uid]);
+            if (!$own) mobileJson(['ok' => false, 'error' => 'Address not found.'], 404);
+            q('DELETE FROM customer_addresses WHERE id=? AND user_id=?', [$id, $uid]);
+            if (!empty($own['is_default'])) {
+                $next = one('SELECT id FROM customer_addresses WHERE user_id=? ORDER BY id ASC LIMIT 1', [$uid]);
+                if ($next) {
+                    q('UPDATE customer_addresses SET is_default=1 WHERE id=?', [(int)$next['id']]);
+                }
+            }
+            mobileJson(['ok' => true, 'addresses' => mobileUserAddresses($uid), 'message' => 'Address removed.']);
+        }
+
+        case 'tickets': {
+            $u = mobileRequireUser();
+            $rows = supportUserTickets($u);
+            $out = array_map(fn($t) => [
+                'id' => (int)$t['id'],
+                'ticketNumber' => (string)$t['ticket_number'],
+                'orderNumber' => (string)($t['order_number'] ?? ''),
+                'subject' => (string)$t['subject'],
+                'status' => (string)($t['status'] ?? 'open'),
+                'statusLabel' => supportStatusLabel((string)($t['status'] ?? 'open')),
+                'replyCount' => (int)($t['reply_count'] ?? 0),
+                'createdAt' => (string)($t['created_at'] ?? ''),
+                'updatedAt' => (string)($t['updated_at'] ?? ''),
+            ], $rows);
+            mobileJson(['ok' => true, 'tickets' => $out]);
+        }
+
+        case 'ticket': {
+            $u = mobileRequireUser();
+            $number = trim((string)($_GET['number'] ?? ''));
+            if ($number === '') mobileJson(['ok' => false, 'error' => 'Ticket number required.'], 400);
+            $t = supportFindTicket($number);
+            if (!$t || !supportCanAccessTicket($t, $u)) {
+                mobileJson(['ok' => false, 'error' => 'Support ticket not found.'], 404);
+            }
+            mobileJson(['ok' => true, 'ticket' => mobileTicketDetailPayload($t)]);
+        }
+
+        case 'ticket_reply': {
+            if ($method !== 'POST') mobileJson(['ok' => false, 'error' => 'POST required.'], 405);
+            $u = mobileRequireUser();
+            $b = mobileBody();
+            $number = trim((string)($b['number'] ?? ''));
+            $message = trim((string)($b['message'] ?? ''));
+            if ($number === '' || $message === '') {
+                mobileJson(['ok' => false, 'error' => 'Please enter your reply message.'], 400);
+            }
+            $t = supportFindTicket($number);
+            if (!$t || !supportCanAccessTicket($t, $u)) {
+                mobileJson(['ok' => false, 'error' => 'Support ticket not found.'], 404);
+            }
+            if (($t['status'] ?? '') === 'closed') {
+                mobileJson(['ok' => false, 'error' => 'This ticket is closed. Please open a new support request.'], 400);
+            }
+            q(
+                'INSERT INTO support_replies(ticket_id, sender_type, sender_name, message) VALUES (?,?,?,?)',
+                [(int)$t['id'], 'customer', (string)$u['name'], substr($message, 0, 4000)]
+            );
+            q("UPDATE support_tickets SET status='open', updated_at=NOW() WHERE id=?", [(int)$t['id']]);
+            foreach (all("SELECT id FROM users WHERE role='admin' AND active=1") as $adm) {
+                notif((int)$adm['id'], null, 'Ticket reply: '.$t['ticket_number'], (string)$u['name'].': '.substr($message, 0, 100));
+            }
+            $fresh = supportFindTicket($number) ?: $t;
+            mobileJson(['ok' => true, 'ticket' => mobileTicketDetailPayload($fresh)]);
         }
 
         case 'wishlist': {
@@ -613,17 +853,25 @@ try {
             $u = mobileUser();
             $name = trim((string)($b['name'] ?? ($u['name'] ?? '')));
             $email = strtolower(trim((string)($b['email'] ?? ($u['email'] ?? ''))));
+            $orderNumber = substr(trim((string)($b['orderNumber'] ?? '')), 0, 40);
             $subject = trim((string)($b['subject'] ?? 'App Support Request'));
             $message = trim((string)($b['message'] ?? ''));
             if ($name === '' || !filter_var($email, FILTER_VALIDATE_EMAIL) || $message === '') {
                 mobileJson(['ok' => false, 'error' => 'Please fill in your name, email, and message.'], 400);
             }
+            global $db;
             $ticketNo = supportGenerateNumber();
-            q('INSERT INTO support_tickets(ticket_number,user_id,name,email,subject,message) VALUES (?,?,?,?,?,?)', [
-                $ticketNo, $u ? (int)$u['id'] : null, $name, $email, substr($subject, 0, 160), substr($message, 0, 4000)
-            ]);
+            q(
+                "INSERT INTO support_tickets(ticket_number,user_id,name,email,order_number,subject,status) VALUES (?,?,?,?,?,?,'open')",
+                [$ticketNo, $u ? (int)$u['id'] : null, substr($name, 0, 120), $email, $orderNumber, substr($subject ?: 'App Support Request', 0, 160)]
+            );
+            $tid = (int)$db->lastInsertId();
+            q(
+                "INSERT INTO support_replies(ticket_id,sender_type,sender_name,message) VALUES (?,'customer',?,?)",
+                [$tid, substr($name, 0, 120), substr($message, 0, 4000)]
+            );
             foreach (all("SELECT id FROM users WHERE role='admin' AND active=1") as $adm) {
-                notif((int)$adm['id'], null, 'New support ticket: '.$ticketNo, $name.': '.substr($subject, 0, 100));
+                notif((int)$adm['id'], null, 'New support ticket: '.$ticketNo, $name.': '.substr($subject ?: 'App Support Request', 0, 100));
             }
             mobileJson(['ok' => true, 'ticketNumber' => $ticketNo, 'message' => 'Support request received. Ticket: '.$ticketNo]);
         }

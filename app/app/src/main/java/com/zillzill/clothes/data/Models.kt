@@ -15,6 +15,14 @@ data class ApiEnvelope(
     val message: String? = null,
 )
 
+data class LoyaltyDto(
+    val points: Int = 0,
+    val spentPaise: Int = 0,
+    val orders: Int = 0,
+    val tier: String = "Bronze",
+    val refCode: String = "",
+)
+
 data class UserProfile(
     val id: Int = 0,
     val name: String = "",
@@ -23,7 +31,95 @@ data class UserProfile(
     val role: String = "customer",
     val unreadNotifications: Int = 0,
     val wishlistCount: Int = 0,
+    val orderCount: Int = 0,
+    val addressCount: Int = 0,
+    val ticketCount: Int = 0,
+    val loyalty: LoyaltyDto? = null,
 )
+
+data class AddressDto(
+    val id: Int = 0,
+    val label: String = "Home",
+    val recipient: String = "",
+    val phone: String = "",
+    val address: String = "",
+    val city: String = "",
+    val region: String = "",
+    val pin: String = "",
+    val isDefault: Boolean = false,
+)
+
+data class AddressesResponse(
+    val ok: Boolean = false,
+    val error: String? = null,
+    val message: String? = null,
+    val addresses: List<AddressDto> = emptyList(),
+)
+
+data class AddressSaveRequest(
+    val id: Int = 0,
+    val label: String = "Home",
+    val recipient: String,
+    val phone: String,
+    val address: String,
+    val city: String,
+    val region: String = "",
+    val pin: String,
+    val isDefault: Boolean = false,
+)
+
+data class AddressIdRequest(val id: Int)
+
+data class TicketSummaryDto(
+    val id: Int = 0,
+    val ticketNumber: String = "",
+    val orderNumber: String = "",
+    val subject: String = "",
+    val status: String = "open",
+    val statusLabel: String = "Open",
+    val replyCount: Int = 0,
+    val createdAt: String = "",
+    val updatedAt: String = "",
+)
+
+data class TicketReplyDto(
+    val id: Int = 0,
+    val senderType: String = "customer",
+    val senderName: String = "",
+    val message: String = "",
+    val createdAt: String = "",
+)
+
+data class TicketDetailDto(
+    val id: Int = 0,
+    val ticketNumber: String = "",
+    val orderNumber: String = "",
+    val subject: String = "",
+    val status: String = "open",
+    val statusLabel: String = "Open",
+    val createdAt: String = "",
+    val updatedAt: String = "",
+    val replies: List<TicketReplyDto> = emptyList(),
+)
+
+data class TicketsResponse(
+    val ok: Boolean = false,
+    val error: String? = null,
+    val tickets: List<TicketSummaryDto> = emptyList(),
+)
+
+data class TicketDetailResponse(
+    val ok: Boolean = false,
+    val error: String? = null,
+    val ticket: TicketDetailDto? = null,
+)
+
+data class TicketReplyRequest(
+    val number: String,
+    val message: String,
+)
+
+data class ProfileUpdateRequest(val name: String)
 
 data class CategoryDto(
     val id: Int = 0,
@@ -128,6 +224,7 @@ data class AuthResponse(
 data class MeResponse(
     val ok: Boolean = false,
     val error: String? = null,
+    val message: String? = null,
     val user: UserProfile? = null,
 )
 
@@ -261,4 +358,10 @@ data class RegisterRequest(val name: String, val email: String, val password: St
 data class VerifyOtpRequest(val email: String, val otp: String, val device: String = "ZillZill Android")
 data class WishlistToggleRequest(val productId: Int)
 data class NotificationReadRequest(val id: Int)
-data class ContactRequest(val name: String, val email: String, val subject: String, val message: String)
+data class ContactRequest(
+    val name: String,
+    val email: String,
+    val subject: String,
+    val message: String,
+    val orderNumber: String = "",
+)
