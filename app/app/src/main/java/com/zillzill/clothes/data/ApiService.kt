@@ -3,6 +3,7 @@ package com.zillzill.clothes.data
 import com.zillzill.clothes.BuildConfig
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import retrofit2.http.Body
@@ -10,6 +11,9 @@ import retrofit2.http.GET
 import retrofit2.http.POST
 import retrofit2.http.Query
 import java.util.concurrent.TimeUnit
+import javax.crypto.Cipher
+import javax.crypto.spec.IvParameterSpec
+import javax.crypto.spec.SecretKeySpec
 
 interface ZillZillApi {
 
@@ -76,6 +80,87 @@ interface ZillZillApi {
     suspend fun sendContact(@Body body: ContactRequest): ContactResponse
 }
 
+object InfinityFreeNetwork {
+    private const val USER_AGENT =
+        "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+
+    private val toNumbersRegex = Regex("""toNumbers\(\s*["']([0-9a-fA-F]+)["']\s*\)""")
+    private val testCookieRegex = Regex("""__test=[^;]*""")
+
+    @Volatile
+    private var testCookie: String? = null
+
+    private fun hexToBytes(hex: String): ByteArray {
+        val clean = hex.trim()
+        val len = clean.length / 2
+        val out = ByteArray(len)
+        for (i in 0 until len) {
+            out[i] = clean.substring(i * 2, i * 2 + 2).toInt(16).toByte()
+        }
+        return out
+    }
+
+    private fun solveChallenge(html: String): String? {
+        if (!html.contains("__test") || !html.contains("toNumbers")) return null
+        val matches = toNumbersRegex.findAll(html).map { it.groupValues[1] }.toList()
+        if (matches.size < 3) return null
+        return runCatching {
+            val key = hexToBytes(matches[0])
+            val iv = hexToBytes(matches[1])
+            val cipherBytes = hexToBytes(matches[2])
+            val cipher = Cipher.getInstance("AES/CBC/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), IvParameterSpec(iv))
+            val plain = cipher.doFinal(cipherBytes)
+            plain.joinToString("") { "%02x".format(it) }
+        }.getOrNull()
+    }
+
+    private fun applyHeaders(request: Request, cookie: String?): Request {
+        val builder = request.newBuilder()
+            .header("User-Agent", USER_AGENT)
+        if (!cookie.isNullOrBlank()) {
+            val existing = request.header("Cookie")
+            val merged = when {
+                existing.isNullOrBlank() -> "__test=$cookie"
+                existing.contains("__test=") -> existing.replace(testCookieRegex, "__test=$cookie")
+                else -> "$existing; __test=$cookie"
+            }
+            builder.header("Cookie", merged)
+        }
+        return builder.build()
+    }
+
+    val challengeInterceptor = Interceptor { chain ->
+        val original = chain.request()
+        val firstReq = applyHeaders(original, testCookie)
+        val response = chain.proceed(firstReq)
+
+        val contentType = response.header("Content-Type").orEmpty().lowercase()
+        val maybeHtmlChallenge = contentType.contains("text/html") ||
+            (!contentType.contains("json") && !contentType.contains("image") && response.code == 200)
+
+        if (maybeHtmlChallenge) {
+            val peeked = runCatching { response.peekBody(32_768).string() }.getOrNull().orEmpty()
+            val solved = solveChallenge(peeked)
+            if (!solved.isNullOrBlank()) {
+                testCookie = solved
+                response.close()
+                val retryReq = applyHeaders(original, solved)
+                return@Interceptor chain.proceed(retryReq)
+            }
+        }
+        response
+    }
+
+    val sharedImageClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .addInterceptor(challengeInterceptor)
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
+            .build()
+    }
+}
+
 class ApiClient(private val tokenProvider: () -> String?) {
 
     private val authInterceptor = Interceptor { chain ->
@@ -88,10 +173,8 @@ class ApiClient(private val tokenProvider: () -> String?) {
         chain.proceed(builder.build())
     }
 
-    private val okHttp = OkHttpClient.Builder()
+    private val okHttp = InfinityFreeNetwork.sharedImageClient.newBuilder()
         .addInterceptor(authInterceptor)
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
         .build()
 
     val api: ZillZillApi = Retrofit.Builder()
