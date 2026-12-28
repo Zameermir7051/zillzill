@@ -34,6 +34,9 @@ interface ZillZillApi {
     @GET("mobile_api.php?action=product")
     suspend fun getProduct(@Query("id") id: Int): ProductDetailResponse
 
+    @POST("mobile_api.php?action=review_submit")
+    suspend fun submitReview(@Body body: ReviewSubmitRequest): ReviewSubmitResponse
+
     @GET("mobile_api.php?action=pincode")
     suspend fun checkPincode(
         @Query("pin") pin: String,

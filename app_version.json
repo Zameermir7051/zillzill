@@ -1,7 +1,7 @@
 {
-  "versionCode": 2,
-  "versionName": "1.1.0",
+  "versionCode": 3,
+  "versionName": "1.2.0",
   "downloadUrl": "https://github.com/Zameermir7051/zillzill/releases/latest/download/zillzill-app.apk",
-  "releaseNotes": "Added 1-tap in-app updater, two-way website/app shopping bag sync, and Save to Wishlist button on product pages.",
+  "releaseNotes": "Added Complete the Look styled pairings, 5-star ratings breakdown, and Write a Review form on product pages.",
   "forceUpdate": false
 }

@@ -443,16 +443,33 @@ try {
                 ];
             }
 
+            $ratingStats = productRatingStats($id);
+            $ratingBreakdown = [];
+            for ($star = 5; $star >= 1; $star--) {
+                $ratingBreakdown[] = [
+                    'star' => $star,
+                    'count' => (int)($ratingStats['dist'][$star] ?? 0),
+                ];
+            }
+
             $reviews = productReviews($id, 30);
             $reviewOut = array_map(fn($rv) => [
                 'id' => (int)($rv['id'] ?? 0),
                 'userName' => (string)($rv['reviewer_name'] ?? $rv['user_name'] ?? 'Customer'),
                 'rating' => (int)($rv['rating'] ?? 5),
                 'title' => (string)($rv['title'] ?? ''),
-                'body' => (string)($rv['comment'] ?? $rv['body'] ?? ''),
+                'body' => (string)($rv['body'] ?? $rv['comment'] ?? ''),
                 'verified' => !empty($rv['verified_purchase'] ?? $rv['verified'] ?? false),
                 'createdAt' => (string)($rv['created_at'] ?? ''),
             ], $reviews);
+
+            $lookRows = completeTheLookProducts($p, 3);
+            $lookMap = productRatingsMap(array_column($lookRows, 'id'));
+            $completeTheLook = array_map(fn($lp) => mobileProductSummary($lp, $lookMap, $wishIds), $lookRows);
+            $lookTotalPaise = (int)$p['price_paise'];
+            foreach ($lookRows as $lp) {
+                $lookTotalPaise += (int)$lp['price_paise'];
+            }
 
             $relatedRows = all('SELECT p.* FROM products p JOIN categories c ON c.id=p.category_id WHERE p.active=1 AND c.active=1 AND p.id<>? AND p.category_id=? ORDER BY p.id DESC LIMIT 6', [$id, (int)$p['category_id']]);
             if (count($relatedRows) < 4) {
@@ -467,9 +484,50 @@ try {
                     'description' => (string)($p['description'] ?? ''),
                     'gallery' => $gallery,
                     'sizeStock' => $sizeStock,
+                    'ratingBreakdown' => $ratingBreakdown,
                     'reviews' => $reviewOut,
+                    'completeTheLook' => $completeTheLook,
+                    'completeTheLookTotalPaise' => $lookTotalPaise,
                     'related' => $related,
                 ],
+            ]);
+        }
+
+        case 'review_submit': {
+            if ($method !== 'POST') mobileJson(['ok' => false, 'error' => 'POST required.'], 405);
+            $b = mobileBody();
+            $u = mobileUser();
+            $pid = max(0, (int)($b['productId'] ?? 0));
+            $p = $pid > 0 ? product($pid) : null;
+            if (!$p) mobileJson(['ok' => false, 'error' => 'Product not found.'], 404);
+            $rating = max(1, min(5, (int)($b['rating'] ?? 5)));
+            $rName = trim((string)($b['name'] ?? ''));
+            if ($rName === '' && $u) $rName = (string)$u['name'];
+            $rEmail = strtolower(trim((string)($b['email'] ?? '')));
+            if ($rEmail === '' && $u) $rEmail = strtolower((string)$u['email']);
+            $title = substr(trim((string)($b['title'] ?? '')), 0, 160);
+            $body = substr(trim((string)($b['body'] ?? '')), 0, 2000);
+            if ($rName === '' || strlen($rName) > 120) {
+                mobileJson(['ok' => false, 'error' => 'Please enter your name.'], 400);
+            }
+            if (!filter_var($rEmail, FILTER_VALIDATE_EMAIL)) {
+                mobileJson(['ok' => false, 'error' => 'Please enter a valid email address.'], 400);
+            }
+            if ($body === '') {
+                mobileJson(['ok' => false, 'error' => 'Please write your review before submitting.'], 400);
+            }
+            $uid = $u ? (int)$u['id'] : null;
+            $verified = hasVerifiedPurchase($pid, $uid, $rEmail) ? 1 : 0;
+            q(
+                'INSERT INTO product_reviews(product_id,user_id,reviewer_name,reviewer_email,rating,title,body,verified_purchase) VALUES (?,?,?,?,?,?,?,?)',
+                [$pid, $uid, substr($rName, 0, 120), $rEmail, $rating, $title, $body, $verified]
+            );
+            mobileJson([
+                'ok' => true,
+                'verified' => (bool)$verified,
+                'message' => $verified
+                    ? 'Thank you! Your verified review has been published.'
+                    : 'Thank you! Your review has been published.',
             ]);
         }
 

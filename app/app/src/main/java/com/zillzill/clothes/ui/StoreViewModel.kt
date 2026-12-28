@@ -303,6 +303,43 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun submitReview(
+        productId: Int,
+        rating: Int,
+        name: String,
+        email: String,
+        title: String,
+        body: String,
+        onSuccess: (String) -> Unit,
+        onError: (String) -> Unit,
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                api.submitReview(
+                    ReviewSubmitRequest(
+                        productId = productId,
+                        rating = rating,
+                        name = name.trim(),
+                        email = email.trim(),
+                        title = title.trim(),
+                        body = body.trim(),
+                    )
+                )
+            }.onSuccess { res ->
+                if (res.ok) {
+                    val msg = res.message ?: "Thank you! Your review has been published."
+                    showToast(msg)
+                    loadProduct(productId)
+                    onSuccess(msg)
+                } else {
+                    onError(res.error ?: "Could not submit review.")
+                }
+            }.onFailure {
+                onError("Network error while submitting review.")
+            }
+        }
+    }
+
     fun loadCart() {
         if (currentToken.isNullOrBlank()) return
         viewModelScope.launch {

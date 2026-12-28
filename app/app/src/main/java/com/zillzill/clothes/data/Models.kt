@@ -162,6 +162,27 @@ data class ReviewDto(
     val createdAt: String = "",
 )
 
+data class RatingBreakdownDto(
+    val star: Int = 5,
+    val count: Int = 0,
+)
+
+data class ReviewSubmitRequest(
+    val productId: Int,
+    val rating: Int,
+    val name: String,
+    val email: String,
+    val title: String,
+    val body: String,
+)
+
+data class ReviewSubmitResponse(
+    val ok: Boolean = false,
+    val error: String? = null,
+    val message: String? = null,
+    val verified: Boolean = false,
+)
+
 data class ProductDetailDto(
     val id: Int = 0,
     val name: String = "",
@@ -180,7 +201,10 @@ data class ProductDetailDto(
     val description: String = "",
     val gallery: List<String> = emptyList(),
     val sizeStock: List<SizeStockDto> = emptyList(),
+    val ratingBreakdown: List<RatingBreakdownDto> = emptyList(),
     val reviews: List<ReviewDto> = emptyList(),
+    val completeTheLook: List<ProductSummary> = emptyList(),
+    val completeTheLookTotalPaise: Int = 0,
     val related: List<ProductSummary> = emptyList(),
 )
 

@@ -35,9 +35,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.zillzill.clothes.data.RatingBreakdownDto
 import com.zillzill.clothes.data.formatInr
 import com.zillzill.clothes.ui.theme.*
 
@@ -291,6 +293,15 @@ fun ProductDetailScreen(
     var pinMessage by remember { mutableStateOf<String?>(null) }
     var pinOk by remember { mutableStateOf(false) }
 
+    var reviewRating by remember(productId) { mutableStateOf(5) }
+    var reviewName by remember(productId, vm.user?.id) { mutableStateOf(vm.user?.name ?: "") }
+    var reviewEmail by remember(productId, vm.user?.id) { mutableStateOf(vm.user?.email ?: "") }
+    var reviewTitle by remember(productId) { mutableStateOf("") }
+    var reviewBody by remember(productId) { mutableStateOf("") }
+    var reviewSubmitting by remember(productId) { mutableStateOf(false) }
+    var reviewStatus by remember(productId) { mutableStateOf<String?>(null) }
+    var reviewStatusOk by remember(productId) { mutableStateOf(false) }
+
     Column(modifier = Modifier.fillMaxSize().background(Color.White)) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
@@ -529,27 +540,389 @@ fun ProductDetailScreen(
                         Text(product.description, fontSize = 14.sp, color = Muted, lineHeight = 21.sp)
                     }
 
+                    if (product.completeTheLook.isNotEmpty()) {
+                        Spacer(Modifier.height(26.dp))
+                        HorizontalDivider(color = Line)
+                        Spacer(Modifier.height(20.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.Bottom,
+                        ) {
+                            Column {
+                                Text(
+                                    "STYLED PAIRING",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 1.4.sp,
+                                    color = Accent,
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    "Complete the look",
+                                    fontFamily = FontFamily.Serif,
+                                    fontSize = 24.sp,
+                                    color = Ink,
+                                )
+                            }
+                            if (product.completeTheLookTotalPaise > 0) {
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text("Full look", fontSize = 11.sp, color = Muted)
+                                    Text(
+                                        formatInr(product.completeTheLookTotalPaise),
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Ink,
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(14.dp))
+                        product.completeTheLook.forEach { lp ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .border(1.dp, Line)
+                                    .background(Color.White)
+                                    .clickable { onProductClick(lp.id) }
+                                    .padding(12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                AsyncImage(
+                                    model = lp.image,
+                                    contentDescription = lp.name,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.size(86.dp).background(Cream),
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        lp.name,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.sp,
+                                        color = Ink,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (lp.color.isNotBlank()) {
+                                        Text(lp.color, fontSize = 12.sp, color = Muted)
+                                    }
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        formatInr(lp.pricePaise),
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.sp,
+                                        color = Ink,
+                                    )
+                                    Spacer(Modifier.height(8.dp))
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        SecondaryButton(
+                                            text = "VIEW ITEM",
+                                            onClick = { onProductClick(lp.id) },
+                                            modifier = Modifier.height(36.dp),
+                                        )
+                                        Text(
+                                            "Details",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Ink,
+                                            textDecoration = TextDecoration.Underline,
+                                            modifier = Modifier.clickable { onProductClick(lp.id) },
+                                        )
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(10.dp))
+                        }
+                    }
+
+                    Spacer(Modifier.height(22.dp))
+                    HorizontalDivider(color = Line)
+                    Spacer(Modifier.height(20.dp))
+                    Text(
+                        "CUSTOMER FEEDBACK",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.4.sp,
+                        color = Accent,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "Ratings & verified reviews",
+                        fontFamily = FontFamily.Serif,
+                        fontSize = 24.sp,
+                        color = Ink,
+                    )
+                    Spacer(Modifier.height(14.dp))
+
+                    val breakdown = product.ratingBreakdown.ifEmpty {
+                        (5 downTo 1).map { star ->
+                            RatingBreakdownDto(star = star, count = product.reviews.count { it.rating == star })
+                        }
+                    }
+                    val totalReviews = product.ratingCount.coerceAtLeast(product.reviews.size)
+                    val avgRating = if (totalReviews > 0) product.ratingAvg else 0f
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            String.format("%.1f", avgRating),
+                            fontSize = 32.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Ink,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            for (i in 1..5) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Star,
+                                    contentDescription = null,
+                                    tint = if (i <= kotlin.math.round(avgRating).toInt()) Color(0xFFC57B24) else Line,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                        Text(
+                            "$totalReviews ${if (totalReviews == 1) "review" else "reviews"}",
+                            fontSize = 13.sp,
+                            color = Muted,
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        breakdown.forEach { row ->
+                            val frac = if (totalReviews > 0) row.count.toFloat() / totalReviews.toFloat() else 0f
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Text(
+                                    "${row.star} ★",
+                                    fontSize = 12.sp,
+                                    color = Ink,
+                                    modifier = Modifier.width(28.dp),
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(8.dp)
+                                        .background(Cream),
+                                ) {
+                                    if (frac > 0f) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth(frac.coerceIn(0f, 1f))
+                                                .fillMaxHeight()
+                                                .background(Ink),
+                                        )
+                                    }
+                                }
+                                Text(
+                                    "${row.count}",
+                                    fontSize = 12.sp,
+                                    color = Muted,
+                                    modifier = Modifier.width(24.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(18.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, Line)
+                            .background(CanvasBg)
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text("Write a review", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Ink)
+                        Text("Your rating", fontSize = 12.sp, color = Muted)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            for (star in 1..5) {
+                                val selected = reviewRating == star
+                                Box(
+                                    modifier = Modifier
+                                        .border(1.dp, if (selected) Ink else Line)
+                                        .background(if (selected) Ink else Color.White)
+                                        .clickable { reviewRating = star }
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        "$star ★",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (selected) Color.White else Ink,
+                                    )
+                                }
+                            }
+                        }
+                        if (!reviewStatus.isNullOrBlank()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(if (reviewStatusOk) SuccessBg else ErrorBg)
+                                    .border(1.dp, if (reviewStatusOk) SuccessGreen else ErrorRed)
+                                    .padding(10.dp),
+                            ) {
+                                Text(
+                                    reviewStatus!!,
+                                    fontSize = 12.sp,
+                                    color = if (reviewStatusOk) SuccessGreen else ErrorRed,
+                                )
+                            }
+                        }
+                        OutlinedTextField(
+                            value = reviewName,
+                            onValueChange = { reviewName = it },
+                            label = { Text("Your name") },
+                            singleLine = true,
+                            shape = RectangleShape,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = Color.White,
+                                unfocusedContainerColor = Color.White,
+                            ),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = reviewEmail,
+                            onValueChange = { reviewEmail = it },
+                            label = { Text("Your email (used to verify purchase)") },
+                            singleLine = true,
+                            shape = RectangleShape,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = Color.White,
+                                unfocusedContainerColor = Color.White,
+                            ),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = reviewTitle,
+                            onValueChange = { reviewTitle = it },
+                            label = { Text("Review headline") },
+                            singleLine = true,
+                            shape = RectangleShape,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = Color.White,
+                                unfocusedContainerColor = Color.White,
+                            ),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = reviewBody,
+                            onValueChange = { reviewBody = it },
+                            label = { Text("Your review") },
+                            placeholder = { Text("Share how it fits, feels, and wears...") },
+                            minLines = 3,
+                            shape = RectangleShape,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = Color.White,
+                                unfocusedContainerColor = Color.White,
+                            ),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        PrimaryButton(
+                            text = if (reviewSubmitting) "SUBMITTING..." else "SUBMIT REVIEW",
+                            enabled = !reviewSubmitting,
+                            onClick = {
+                                reviewStatus = null
+                                reviewSubmitting = true
+                                vm.submitReview(
+                                    productId = product.id,
+                                    rating = reviewRating,
+                                    name = reviewName,
+                                    email = reviewEmail,
+                                    title = reviewTitle,
+                                    body = reviewBody,
+                                    onSuccess = { msg ->
+                                        reviewSubmitting = false
+                                        reviewStatusOk = true
+                                        reviewStatus = msg
+                                        reviewTitle = ""
+                                        reviewBody = ""
+                                    },
+                                    onError = { err ->
+                                        reviewSubmitting = false
+                                        reviewStatusOk = false
+                                        reviewStatus = err
+                                    },
+                                )
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+
                     if (product.reviews.isNotEmpty()) {
-                        Spacer(Modifier.height(24.dp))
-                        Text("CUSTOMER REVIEWS", fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = Ink)
-                        Spacer(Modifier.height(10.dp))
-                        product.reviews.take(5).forEach { rv ->
+                        Spacer(Modifier.height(16.dp))
+                        product.reviews.forEach { rv ->
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .border(1.dp, Line)
-                                    .padding(12.dp),
+                                    .background(Color.White)
+                                    .padding(14.dp),
                             ) {
-                                Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                                    Text(rv.userName, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                    Text("${rv.rating}/5 ★", fontSize = 12.sp, color = Color(0xFFC57B24), fontWeight = FontWeight.Bold)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(1.dp)) {
+                                        for (i in 1..5) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Star,
+                                                contentDescription = null,
+                                                tint = if (i <= rv.rating) Color(0xFFC57B24) else Line,
+                                                modifier = Modifier.size(14.dp),
+                                            )
+                                        }
+                                    }
+                                    if (rv.title.isNotBlank()) {
+                                        Text(
+                                            rv.title,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 14.sp,
+                                            color = Ink,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
                                 }
-                                if (rv.title.isNotBlank()) {
-                                    Spacer(Modifier.height(3.dp))
-                                    Text(rv.title, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                Spacer(Modifier.height(6.dp))
+                                Text(rv.body, fontSize = 13.sp, color = Muted, lineHeight = 19.sp)
+                                Spacer(Modifier.height(8.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(rv.userName, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = Ink)
+                                        if (rv.verified) {
+                                            Surface(color = SuccessBg) {
+                                                Text(
+                                                    "VERIFIED",
+                                                    fontSize = 9.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = SuccessGreen,
+                                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (rv.createdAt.isNotBlank()) {
+                                        Text(rv.createdAt.take(10), fontSize = 11.sp, color = Muted)
+                                    }
                                 }
-                                Spacer(Modifier.height(3.dp))
-                                Text(rv.body, fontSize = 13.sp, color = Muted)
                             }
                             Spacer(Modifier.height(8.dp))
                         }
