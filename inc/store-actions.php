@@ -20,7 +20,7 @@ function handleStoreAction(): void {
   q('INSERT INTO users(name,email,password_hash) VALUES (?,?,?)',[(string)$payload['name'],$email,(string)$payload['password_hash']]);
   $newId=(int)$db->lastInsertId();$db->commit();
   unset($_SESSION['pending_signup_email']);
-  loginUser(one('SELECT * FROM users WHERE id=?',[$newId]));flash('Email verified. Your account is ready.');redir('/?page=account');
+  loginUser(one('SELECT * FROM users WHERE id=?',[$newId]));mergeGuestCartIntoUser($newId);flash('Email verified. Your account is ready.');redir('/?page=account');
  case 'register_resend':
   $back='/?page=register&step=verify';rate('register_resend',6);
   $email=strtolower(trim((string)($_SESSION['pending_signup_email']??'')));
@@ -35,7 +35,7 @@ function handleStoreAction(): void {
   $next=trim((string)($_POST['next']??''));
   $safeNext=$next==='checkout_buy_now'?'/?page=checkout&mode=buy_now':(($next!==''&&preg_match('/^(?:checkout|cart|wishlist|account|orders)$/',$next))?'/?page='.$next:'/?page=account');
   $back=$next!==''?'/?page=login&next='.rawurlencode($next):'/?page=login';
-  $u=authenticate();loginUser($u);flash('Welcome back.');redir($safeNext);
+  $u=authenticate();loginUser($u);mergeGuestCartIntoUser((int)$u['id']);flash('Welcome back.');redir($safeNext);
  case 'logout':
   unset($_SESSION['uid'],$_SESSION['session_version'],$_SESSION['cart'],$_SESSION['buy_now'],$_SESSION['checkout_mode'],$_SESSION['checkout_token']);session_regenerate_id(true);$_SESSION['csrf']=bin2hex(random_bytes(32));redir('/');
  case 'forgot':
@@ -92,7 +92,7 @@ function handleStoreAction(): void {
   $items=cart();$existingKeyQty=(int)($items[$key]['qty']??0);
   if($existingKeyQty+$qty>$sizeAvail)throw new RuntimeException('Only '.$sizeAvail.' left in size '.$size.'.');
   $sum=$qty;foreach($items as $i)if((int)$i['id']===$id)$sum+=$i['qty'];if($sum>$p['stock']||$sum>20)throw new RuntimeException('Not enough available stock.');
-  $items[$key]=['id'=>$id,'size'=>$size,'qty'=>$existingKeyQty+$qty];$_SESSION['cart']=$items;
+  $items[$key]=['id'=>$id,'size'=>$size,'qty'=>$existingKeyQty+$qty];saveCart($items);
   $ret=trim((string)($_POST['return_to']??''));
   $dest=($ret!==''&&preg_match('#^/\?[A-Za-z0-9_=&%.\-\#]+$#',$ret))?$ret:'/?page=cart';
   flash('Added '.$p['name'].' ('.$size.') to your bag.');redir($dest);
@@ -118,7 +118,7 @@ function handleStoreAction(): void {
    if($targetKey!==$key){unset($items[$key]);}
    $items[$targetKey]=['id'=>$pid,'size'=>$targetSize,'qty'=>$mergedQty];
   }
-  $_SESSION['cart']=$items;unset($_SESSION['checkout_token']);flash('Bag updated.');redir($back);
+  saveCart($items);unset($_SESSION['checkout_token']);flash('Bag updated.');redir($back);
  case 'wish':
   $u=requireUser();$id=intValue('id',1,2147483647);
   $ret=trim((string)($_POST['return_to']??''));
@@ -151,7 +151,7 @@ function handleStoreAction(): void {
   if($uid)notif($uid,$oid,$title,$msg);
   $emails=[queueEmail($email,$title,$msg)];
   foreach(all("SELECT id,email FROM users WHERE role='admin' AND active=1") as $a){$t='New order: '.$number;$m='A new '.($uid?'':'guest ').'order of '.money($total).' needs your attention in the admin panel.';notif((int)$a['id'],$oid,$t,$m);$emails[]=queueEmail($a['email'],$t,$m);}
-  $db->commit();rememberGuestOrder($number,$email);if($isBuyNow){unset($_SESSION['buy_now'],$_SESSION['checkout_mode']);}else{$_SESSION['cart']=[];unset($_SESSION['checkout_mode']);}unset($_SESSION['checkout_token']);deliver($emails);flash('Order placed successfully. Save your order number '.$number.' to track delivery.');redir('/?page=order&number='.rawurlencode($number));
+  $db->commit();rememberGuestOrder($number,$email);if($isBuyNow){unset($_SESSION['buy_now'],$_SESSION['checkout_mode']);}else{saveCart([]);unset($_SESSION['checkout_mode']);}unset($_SESSION['checkout_token']);deliver($emails);flash('Order placed successfully. Save your order number '.$number.' to track delivery.');redir('/?page=order&number='.rawurlencode($number));
  case 'order_track':
   $back='/?page=order';rate('order_track',12);
   $num=strtoupper(val('order_number',40));$email=emailValue('email');

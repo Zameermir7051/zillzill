@@ -82,6 +82,21 @@ interface ZillZillApi {
     @POST("mobile_api.php?action=wishlist_toggle")
     suspend fun toggleWishlist(@Body body: WishlistToggleRequest): WishlistToggleResponse
 
+    @GET("mobile_api.php?action=cart")
+    suspend fun getCart(): CartResponse
+
+    @POST("mobile_api.php?action=cart_add")
+    suspend fun cartAdd(@Body body: CartItemRequest): CartResponse
+
+    @POST("mobile_api.php?action=cart_update")
+    suspend fun cartUpdate(@Body body: CartItemRequest): CartResponse
+
+    @POST("mobile_api.php?action=cart_clear")
+    suspend fun cartClear(): CartResponse
+
+    @POST("mobile_api.php?action=cart_sync")
+    suspend fun cartSync(@Body body: CartSyncRequest): CartResponse
+
     @GET("mobile_api.php?action=orders")
     suspend fun getOrders(): OrdersResponse
 

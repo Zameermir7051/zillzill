@@ -222,6 +222,46 @@ function mobileProductSummary(array $p, array $rMap = [], array $wishIds = []): 
     ];
 }
 
+function mobileCartPayload(int $uid): array {
+    $items = dbCartLoad($uid);
+    $out = [];
+    $dirty = false;
+    foreach ($items as $key => $i) {
+        $p = product((int)$i['id']);
+        if (!$p) {
+            unset($items[$key]);
+            $dirty = true;
+            continue;
+        }
+        $sz = (string)$i['size'];
+        $avail = productSizeAvailable($p, $sz);
+        if ($avail <= 0) {
+            unset($items[$key]);
+            $dirty = true;
+            continue;
+        }
+        $qty = max(1, min(20, $avail, (int)$i['qty']));
+        if ($qty !== (int)$i['qty']) {
+            $items[$key]['qty'] = $qty;
+            $dirty = true;
+        }
+        $out[] = [
+            'productId' => (int)$p['id'],
+            'name' => (string)$p['name'],
+            'color' => (string)($p['color'] ?? ''),
+            'image' => mobileAbsUrl((string)$p['image']),
+            'size' => $sz,
+            'pricePaise' => (int)$p['price_paise'],
+            'quantity' => $qty,
+            'maxStock' => $avail,
+        ];
+    }
+    if ($dirty) {
+        dbCartSave($uid, $items);
+    }
+    return $out;
+}
+
 function mobileWishlistIds(?array $u): array {
     if (!$u) return [];
     $rows = all('SELECT product_id FROM wishlist WHERE user_id=?', [(int)$u['id']]);
@@ -249,6 +289,7 @@ try {
                 'categories' => $cats,
                 'products' => $items,
                 'user' => $u ? mobileUserPayload($u) : null,
+                'cart' => $u ? mobileCartPayload((int)$u['id']) : null,
                 'whatsappPhone' => preg_replace('/[^0-9]/', '', (string)setting('whatsapp_phone', '')) ?? '',
                 'shippingPaise' => (int)setting('shipping_paise', '9900'),
                 'freeShippingPaise' => (int)setting('free_shipping_paise', '199900'),
@@ -662,6 +703,100 @@ try {
             mobileJson(['ok' => true, 'inWishlist' => true]);
         }
 
+        case 'cart': {
+            $u = mobileRequireUser();
+            mobileJson(['ok' => true, 'items' => mobileCartPayload((int)$u['id'])]);
+        }
+
+        case 'cart_add': {
+            if ($method !== 'POST') mobileJson(['ok' => false, 'error' => 'POST required.'], 405);
+            $u = mobileRequireUser();
+            $uid = (int)$u['id'];
+            $b = mobileBody();
+            $pid = max(0, (int)($b['productId'] ?? 0));
+            $sz = trim((string)($b['size'] ?? ''));
+            $qty = max(1, min(20, (int)($b['quantity'] ?? 1)));
+            $p = $pid > 0 ? product($pid) : null;
+            if (!$p || $sz === '' || !in_array($sz, sizes($p), true)) {
+                mobileJson(['ok' => false, 'error' => 'Product or size unavailable.'], 400);
+            }
+            $avail = productSizeAvailable($p, $sz);
+            if ($avail <= 0) {
+                mobileJson(['ok' => false, 'error' => 'This size is currently sold out.'], 400);
+            }
+            $items = dbCartLoad($uid);
+            $key = $pid.'|'.$sz;
+            $existingQty = (int)($items[$key]['qty'] ?? 0);
+            $newQty = min(20, $avail, $existingQty + $qty);
+            $items[$key] = ['id' => $pid, 'size' => $sz, 'qty' => $newQty];
+            dbCartSave($uid, $items);
+            mobileJson(['ok' => true, 'items' => mobileCartPayload($uid)]);
+        }
+
+        case 'cart_update': {
+            if ($method !== 'POST') mobileJson(['ok' => false, 'error' => 'POST required.'], 405);
+            $u = mobileRequireUser();
+            $uid = (int)$u['id'];
+            $b = mobileBody();
+            $pid = max(0, (int)($b['productId'] ?? 0));
+            $sz = trim((string)($b['size'] ?? ''));
+            $qty = max(0, min(20, (int)($b['quantity'] ?? 0)));
+            $items = dbCartLoad($uid);
+            $key = $pid.'|'.$sz;
+            if ($qty <= 0) {
+                unset($items[$key]);
+            } else {
+                $p = $pid > 0 ? product($pid) : null;
+                if (!$p || !in_array($sz, sizes($p), true)) {
+                    unset($items[$key]);
+                } else {
+                    $avail = productSizeAvailable($p, $sz);
+                    if ($avail <= 0) {
+                        unset($items[$key]);
+                    } else {
+                        $items[$key] = ['id' => $pid, 'size' => $sz, 'qty' => min(20, $avail, $qty)];
+                    }
+                }
+            }
+            dbCartSave($uid, $items);
+            mobileJson(['ok' => true, 'items' => mobileCartPayload($uid)]);
+        }
+
+        case 'cart_clear': {
+            if ($method !== 'POST') mobileJson(['ok' => false, 'error' => 'POST required.'], 405);
+            $u = mobileRequireUser();
+            dbCartSave((int)$u['id'], []);
+            mobileJson(['ok' => true, 'items' => []]);
+        }
+
+        case 'cart_sync': {
+            if ($method !== 'POST') mobileJson(['ok' => false, 'error' => 'POST required.'], 405);
+            $u = mobileRequireUser();
+            $uid = (int)$u['id'];
+            $b = mobileBody();
+            $incoming = is_array($b['items'] ?? null) ? $b['items'] : [];
+            $dbItems = dbCartLoad($uid);
+            $changed = false;
+            foreach ($incoming as $it) {
+                $pid = max(0, (int)($it['productId'] ?? 0));
+                $sz = trim((string)($it['size'] ?? ''));
+                $qty = max(1, min(20, (int)($it['quantity'] ?? 1)));
+                if ($pid <= 0 || $sz === '') continue;
+                $p = product($pid);
+                if (!$p || !in_array($sz, sizes($p), true)) continue;
+                $avail = productSizeAvailable($p, $sz);
+                if ($avail <= 0) continue;
+                $key = $pid.'|'.$sz;
+                $merged = min(20, $avail, ((int)($dbItems[$key]['qty'] ?? 0)) + $qty);
+                $dbItems[$key] = ['id' => $pid, 'size' => $sz, 'qty' => $merged];
+                $changed = true;
+            }
+            if ($changed) {
+                dbCartSave($uid, $dbItems);
+            }
+            mobileJson(['ok' => true, 'items' => mobileCartPayload($uid)]);
+        }
+
         case 'orders': {
             $u = mobileRequireUser();
             $orders = all('SELECT * FROM orders WHERE user_id=? ORDER BY id DESC LIMIT 50', [(int)$u['id']]);
@@ -793,6 +928,9 @@ try {
                 }
 
                 $db->commit();
+                if ($uid && empty($b['isBuyNow'])) {
+                    dbCartSave($uid, []);
+                }
                 mobileJson([
                     'ok' => true,
                     'orderNumber' => $number,

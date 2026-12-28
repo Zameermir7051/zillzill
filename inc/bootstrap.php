@@ -92,7 +92,77 @@ function sendQueued(int $id): bool {
  q('UPDATE mail_outbox SET state=?,last_error=? WHERE id=?',[$ok?'sent':'failed',$ok?null:'Provider request failed; check verified sender and API key.', $id]);return $ok;
 }
 function deliver(array $ids): void {foreach(array_slice($ids,0,2) as $id){try{sendQueued((int)$id);}catch(Throwable $e){error_log('ZillZill email delivery failed');}}}
-function cart(): array {return $_SESSION['cart']??[];}
+function ensureCartSchema(): void {
+ global $db;
+ static $ready=false;
+ if($ready)return;
+ $ready=true;
+ $db->exec("CREATE TABLE IF NOT EXISTS user_cart (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  user_id INT NOT NULL,
+  product_id INT NOT NULL,
+  size VARCHAR(80) NOT NULL,
+  quantity INT NOT NULL DEFAULT 1,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_user_cart_item (user_id, product_id, size),
+  INDEX idx_user_cart_uid (user_id)
+ ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+}
+function dbCartLoad(int $uid): array {
+ ensureCartSchema();
+ $rows=all('SELECT product_id,size,quantity FROM user_cart WHERE user_id=? ORDER BY id ASC',[$uid]);
+ $items=[];
+ foreach($rows as $r){
+  $pid=(int)$r['product_id'];$sz=(string)$r['size'];$qty=max(1,min(20,(int)$r['quantity']));
+  $items[$pid.'|'.$sz]=['id'=>$pid,'size'=>$sz,'qty'=>$qty];
+ }
+ return $items;
+}
+function dbCartSave(int $uid,array $items): void {
+ ensureCartSchema();
+ q('DELETE FROM user_cart WHERE user_id=?',[$uid]);
+ foreach($items as $i){
+  $pid=(int)($i['id']??0);$sz=trim((string)($i['size']??''));$qty=max(0,min(20,(int)($i['qty']??0)));
+  if($pid>0&&$sz!==''&&$qty>0){
+   q('INSERT INTO user_cart(user_id,product_id,size,quantity) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE quantity=VALUES(quantity),updated_at=NOW()',[$uid,$pid,$sz,$qty]);
+  }
+ }
+}
+function cart(): array {
+ $u=me();
+ if($u){
+  static $loadedUid=0;
+  if($loadedUid!==(int)$u['id']){
+   $_SESSION['cart']=dbCartLoad((int)$u['id']);
+   $loadedUid=(int)$u['id'];
+  }
+ }
+ return $_SESSION['cart']??[];
+}
+function saveCart(array $items): void {
+ $_SESSION['cart']=$items;
+ $u=me();
+ if($u)dbCartSave((int)$u['id'],$items);
+}
+function mergeGuestCartIntoUser(int $uid): void {
+ $guest=$_SESSION['cart']??[];
+ $dbItems=dbCartLoad($uid);
+ if($guest){
+  foreach($guest as $gi){
+   $pid=(int)($gi['id']??0);$sz=trim((string)($gi['size']??''));$qty=max(1,min(20,(int)($gi['qty']??1)));
+   if($pid<=0||$sz==='')continue;
+   $p=product($pid);
+   if(!$p||!in_array($sz,sizes($p),true))continue;
+   $avail=productSizeAvailable($p,$sz);
+   if($avail<=0)continue;
+   $k=$pid.'|'.$sz;
+   $merged=min(20,$avail,((int)($dbItems[$k]['qty']??0))+$qty);
+   $dbItems[$k]=['id'=>$pid,'size'=>$sz,'qty'=>$merged];
+  }
+  dbCartSave($uid,$dbItems);
+ }
+ $_SESSION['cart']=$dbItems;
+}
 function buyNowItems(): array {return $_SESSION['buy_now']??[];}
 function cartCount(): int {return array_sum(array_column(cart(),'qty'));}
 function sizes(array $p): array {return array_values(array_filter(array_map('trim',explode(',',$p['sizes']))));}

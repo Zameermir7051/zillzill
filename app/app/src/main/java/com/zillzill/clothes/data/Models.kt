@@ -190,6 +190,7 @@ data class HomeResponse(
     val categories: List<CategoryDto> = emptyList(),
     val products: List<ProductSummary> = emptyList(),
     val user: UserProfile? = null,
+    val cart: List<CartItem>? = null,
     val whatsappPhone: String = "",
     val shippingPaise: Int = 9900,
     val freeShippingPaise: Int = 199900,
@@ -350,6 +351,23 @@ data class CheckoutRequest(
     val city: String,
     val state: String,
     val pin: String,
+    val items: List<CheckoutItemPayload>,
+    val isBuyNow: Boolean = false,
+)
+
+data class CartResponse(
+    val ok: Boolean = false,
+    val error: String? = null,
+    val items: List<CartItem> = emptyList(),
+)
+
+data class CartItemRequest(
+    val productId: Int,
+    val size: String,
+    val quantity: Int = 1,
+)
+
+data class CartSyncRequest(
     val items: List<CheckoutItemPayload>,
 )
 

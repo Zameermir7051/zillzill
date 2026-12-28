@@ -454,7 +454,34 @@ fun ProductDetailScreen(
                         },
                     )
 
-                    Spacer(Modifier.height(18.dp))
+                    Spacer(Modifier.height(14.dp))
+                    OutlinedButton(
+                        onClick = { vm.toggleWishlist(product.id) },
+                        shape = RectangleShape,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, if (product.inWishlist) Accent else Ink),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = Color.White,
+                            contentColor = if (product.inWishlist) Accent else Ink,
+                        ),
+                        contentPadding = PaddingValues(vertical = 13.dp, horizontal = 16.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(
+                            imageVector = if (product.inWishlist) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
+                            contentDescription = null,
+                            tint = if (product.inWishlist) Accent else Ink,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = if (product.inWishlist) "SAVED IN WISHLIST" else "SAVE TO WISHLIST",
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.sp,
+                            fontSize = 12.sp,
+                        )
+                    }
+
+                    Spacer(Modifier.height(16.dp))
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -577,6 +604,9 @@ fun CartScreen(
     onContinueShopping: () -> Unit,
     onCheckout: () -> Unit,
 ) {
+    LaunchedEffect(vm.user?.id) {
+        if (vm.user != null) vm.loadCart()
+    }
     Column(modifier = Modifier.fillMaxSize().background(CanvasBg).padding(16.dp)) {
         Text("Shopping bag", fontFamily = FontFamily.Serif, fontSize = 28.sp, color = Ink)
         Spacer(Modifier.height(16.dp))

@@ -128,6 +128,10 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
                         shippingPaise = res.shippingPaise
                         freeShippingPaise = res.freeShippingPaise
                         user = res.user
+                        if (res.user != null && res.cart != null) {
+                            cart = res.cart
+                            store.saveCart(res.cart)
+                        }
                     } else {
                         homeError = res.error ?: "Unable to load storefront."
                     }
@@ -197,6 +201,48 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun loadCart() {
+        if (currentToken.isNullOrBlank()) return
+        viewModelScope.launch {
+            runCatching { api.getCart() }
+                .onSuccess { res ->
+                    if (res.ok) {
+                        cart = res.items
+                        store.saveCart(res.items)
+                    }
+                }
+        }
+    }
+
+    private fun syncGuestCartOnLogin() {
+        if (currentToken.isNullOrBlank()) return
+        val guestItems = cart
+        viewModelScope.launch {
+            if (guestItems.isNotEmpty()) {
+                runCatching {
+                    api.cartSync(
+                        CartSyncRequest(
+                            guestItems.map { CheckoutItemPayload(it.productId, it.size, it.quantity) }
+                        )
+                    )
+                }.onSuccess { res ->
+                    if (res.ok) {
+                        cart = res.items
+                        store.saveCart(res.items)
+                    }
+                }
+            } else {
+                runCatching { api.getCart() }
+                    .onSuccess { res ->
+                        if (res.ok) {
+                            cart = res.items
+                            store.saveCart(res.items)
+                        }
+                    }
+            }
+        }
+    }
+
     fun addToCart(product: ProductDetailDto, size: String, maxStock: Int) {
         if (maxStock <= 0) {
             showToast("This size is currently sold out.")
@@ -223,25 +269,60 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         cart = current
-        viewModelScope.launch { store.saveCart(current) }
+        viewModelScope.launch {
+            store.saveCart(current)
+            if (!currentToken.isNullOrBlank()) {
+                runCatching { api.cartAdd(CartItemRequest(product.id, size, 1)) }
+                    .onSuccess { res ->
+                        if (res.ok) {
+                            cart = res.items
+                            store.saveCart(res.items)
+                        }
+                    }
+            }
+        }
         showToast("Added to bag")
     }
 
     fun updateCartQty(productId: Int, size: String, delta: Int) {
+        var nextQty = 0
         val current = cart.mapNotNull { item ->
             if (item.productId == productId && item.size == size) {
                 val next = item.quantity + delta
-                if (next <= 0) null else item.copy(quantity = next.coerceAtMost(item.maxStock.coerceAtLeast(1)))
+                nextQty = if (next <= 0) 0 else next.coerceAtMost(item.maxStock.coerceAtLeast(1))
+                if (nextQty <= 0) null else item.copy(quantity = nextQty)
             } else item
         }
         cart = current
-        viewModelScope.launch { store.saveCart(current) }
+        viewModelScope.launch {
+            store.saveCart(current)
+            if (!currentToken.isNullOrBlank()) {
+                runCatching { api.cartUpdate(CartItemRequest(productId, size, nextQty)) }
+                    .onSuccess { res ->
+                        if (res.ok) {
+                            cart = res.items
+                            store.saveCart(res.items)
+                        }
+                    }
+            }
+        }
     }
 
     fun removeFromCart(productId: Int, size: String) {
         val current = cart.filterNot { it.productId == productId && it.size == size }
         cart = current
-        viewModelScope.launch { store.saveCart(current) }
+        viewModelScope.launch {
+            store.saveCart(current)
+            if (!currentToken.isNullOrBlank()) {
+                runCatching { api.cartUpdate(CartItemRequest(productId, size, 0)) }
+                    .onSuccess { res ->
+                        if (res.ok) {
+                            cart = res.items
+                            store.saveCart(res.items)
+                        }
+                    }
+            }
+        }
     }
 
     fun startBuyNow(product: ProductDetailDto, size: String, maxStock: Int): Boolean {
@@ -264,7 +345,12 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearCart() {
         cart = emptyList()
-        viewModelScope.launch { store.saveCart(emptyList()) }
+        viewModelScope.launch {
+            store.saveCart(emptyList())
+            if (!currentToken.isNullOrBlank()) {
+                runCatching { api.cartClear() }
+            }
+        }
     }
 
     fun placeOrder(
@@ -290,6 +376,7 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
                 state = state.trim(),
                 pin = pin.trim(),
                 items = targetItems.map { CheckoutItemPayload(it.productId, it.size, it.quantity) },
+                isBuyNow = isBuyNow,
             )
             runCatching { api.checkout(req) }
                 .onSuccess { res ->
@@ -313,6 +400,7 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
                         currentToken = res.token
                         store.saveToken(res.token)
                         user = res.user
+                        syncGuestCartOnLogin()
                         loadHome()
                         loadWishlist()
                         onSuccess()
@@ -342,6 +430,7 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
                             currentToken = res.token
                             store.saveToken(res.token)
                             user = res.user
+                            syncGuestCartOnLogin()
                             loadHome()
                             onSuccess()
                         }
@@ -361,6 +450,7 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
                         currentToken = res.token
                         store.saveToken(res.token)
                         user = res.user
+                        syncGuestCartOnLogin()
                         loadHome()
                         onSuccess()
                     } else {
@@ -377,6 +467,8 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
             currentToken = null
             store.saveToken(null)
             user = null
+            cart = emptyList()
+            store.saveCart(emptyList())
             wishlistProducts = emptyList()
             orders = emptyList()
             addresses = emptyList()
