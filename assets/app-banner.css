@@ -108,20 +108,51 @@
   stroke-linecap: round;
 }
 
-/* Editorial Homepage App Download Banner — Warm Sand / Linen Theme */
+/* Full-bleed image banner flush above the dark footer */
+.zz-app-img-section {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  line-height: 0;
+  background: #F5F1EB;
+}
+.zz-app-img-banner {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  line-height: 0;
+  overflow: hidden;
+  transition: opacity 0.2s ease;
+}
+.zz-app-img-banner:hover {
+  opacity: 0.96;
+}
+.zz-app-img-banner img {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* Full-bleed Warm Sand / Linen fallback banner flush above the dark footer */
 .zz-app-banner-wrap {
-  padding-top: 24px;
-  padding-bottom: 56px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  background: #F5F1EB;
+  border-top: 1px solid #E5DFD5;
 }
 .zz-app-banner {
-  background: #F5F1EB;
   color: #1A1817;
   display: grid;
   grid-template-columns: 1.35fr 0.65fr;
   gap: 32px;
   align-items: center;
-  padding: clamp(28px, 5vw, 56px);
-  border: 1px solid #E5DFD5;
+  padding: clamp(28px, 5vw, 56px) 0;
 }
 .zz-app-banner .eyebrow {
   color: #5C554E;

@@ -15,7 +15,7 @@ function appReleaseInfo(): array {
  return $info;
 }
 function head(string $title,bool $admin=false): void {global $config;$u=$admin?meAdmin():me();$n=$u?unread((int)$u['id']):0;$topCats=$admin?[]:topCategories();
-?><!doctype html><html lang="en-IN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title><?=e($title)?> | ZillZill Clothes</title><link rel="icon" type="image/svg+xml" href="/assets/favicon.svg?v=2"><link rel="stylesheet" href="/style.css"><meta name="csrf-token" content="<?=e($_SESSION['csrf'])?>"><link rel="stylesheet" href="/live.css?v=nav14"><?php if(!$admin):?><link rel="stylesheet" href="/assets/app-banner.css?v=2"><script defer src="/assets/app-banner.js?v=1"></script><?php endif;?><script defer src="/live.js?v=nav10"></script></head><body class="<?=$admin?'admin-body':''?>"><a class="skip" href="#main">Skip to content</a>
+?><!doctype html><html lang="en-IN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title><?=e($title)?> | ZillZill Clothes</title><link rel="icon" type="image/svg+xml" href="/assets/favicon.svg?v=2"><link rel="stylesheet" href="/style.css"><meta name="csrf-token" content="<?=e($_SESSION['csrf'])?>"><link rel="stylesheet" href="/live.css?v=nav14"><?php if(!$admin):?><link rel="stylesheet" href="/assets/app-banner.css?v=3"><script defer src="/assets/app-banner.js?v=1"></script><?php endif;?><script defer src="/live.js?v=nav10"></script></head><body class="<?=$admin?'admin-body':''?>"><a class="skip" href="#main">Skip to content</a>
 <?php if($admin): ?><header class="admin-header"><a class="logo brand-logo admin-brand-logo" href="/admin/index.php" aria-label="ZillZill Clothes Management"><img class="brand-logo-img" src="/assets/logo.svg?v=2" alt="ZillZill Clothes" width="58" height="48"><span class="admin-brand-tag">Management</span></a><div class="admin-head-links"><a href="/">View store</a><?php if($u&&$u['role']==='admin'):?><a href="/admin/index.php?page=notifications">Notifications <span class="live-badge" data-notify-count data-notify-scope="admin" <?=$n?'':'hidden'?>><?=$n?></span></a><form method="post" action="/admin/index.php"><?=csrf()?><input type="hidden" name="action" value="admin_logout"><button class="linkbutton">Sign out</button></form><?php endif;?></div></header>
 <?php else: ?>
 <div class="topbar">ZILLZILL CLOTHES · INDIA</div>
@@ -91,9 +91,20 @@ function head(string $title,bool $admin=false): void {global $config;$u=$admin?m
 <?php endif;?>
 <?php }
 function foot(bool $admin=false): void {
- if(!$admin):$topCats=topCategories();$zzApp=appReleaseInfo();if((string)($_GET['page']??'home')==='home'):?>
-<section class="wrap zz-app-banner-wrap" aria-label="Download ZillZill Android app">
- <div class="zz-app-banner">
+ if(!$admin):$topCats=topCategories();$zzApp=appReleaseInfo();if((string)($_GET['page']??'home')==='home'):
+ $zzBannerImg='';
+ foreach(['app-banner.png','app-banner.webp','app-banner.jpg','43038.png'] as $cand){
+  if(is_file(__DIR__.'/../assets/'.$cand)){$zzBannerImg='/assets/'.$cand.'?v=1';break;}
+ }
+ if($zzBannerImg!==''):?>
+<section class="zz-app-img-section" aria-label="Download ZillZill for Android">
+ <a class="zz-app-img-banner" href="<?=e($zzApp['downloadUrl'])?>" download="zillzill-app.apk">
+  <img src="<?=e($zzBannerImg)?>" alt="ZillZill for Android — Shop, save favourites and track orders. Download APK" loading="lazy">
+ </a>
+</section>
+<?php else:?>
+<section class="zz-app-banner-wrap" aria-label="Download ZillZill Android app">
+ <div class="wrap zz-app-banner">
   <div>
    <div class="eyebrow">Mobile app · Android</div>
    <h2>Shop faster on the ZillZill app</h2>
@@ -121,7 +132,7 @@ function foot(bool $admin=false): void {
   </div>
  </div>
 </section>
-<?php endif;?><footer class="footer"><div class="wrap"><div class="footer-grid"><div><a class="logo brand-logo footer-brand-logo" href="/" aria-label="ZillZill Clothes"><img class="brand-logo-img" src="/assets/logo-light.svg?v=2" alt="ZillZill Clothes" width="90" height="74"></a><p>Thoughtful everyday style.</p></div><div><h3>Explore</h3><a href="/?page=shop">Shop all</a><?php foreach(array_slice($topCats,0,6) as $c):?><a href="<?=e(categoryUrl($c))?>"><?=e($c['name'])?></a><?php endforeach;?><a href="/?page=about">Our story</a></div><div><h3>Customer care</h3><a href="/?page=contact">Contact &amp; support</a><a href="/?page=order">Track order</a><a href="/?page=ticket">Track support ticket</a><a href="/?page=policy">Shipping &amp; returns</a><a href="/?page=privacy">Privacy</a></div><div><h3>Your account</h3><a href="/?page=account">Orders and profile</a><a href="/?page=tickets">Support tickets</a><a href="/?page=wishlist">Wishlist</a><a href="<?=e(appReleaseInfo()['downloadUrl'])?>" download="zillzill-app.apk">Download Android app (APK)</a></div></div><small>© <?=date('Y')?> ZillZill Clothes.</small></div></footer>
+<?php endif;endif;?><footer class="footer"><div class="wrap"><div class="footer-grid"><div><a class="logo brand-logo footer-brand-logo" href="/" aria-label="ZillZill Clothes"><img class="brand-logo-img" src="/assets/logo-light.svg?v=2" alt="ZillZill Clothes" width="90" height="74"></a><p>Thoughtful everyday style.</p></div><div><h3>Explore</h3><a href="/?page=shop">Shop all</a><?php foreach(array_slice($topCats,0,6) as $c):?><a href="<?=e(categoryUrl($c))?>"><?=e($c['name'])?></a><?php endforeach;?><a href="/?page=about">Our story</a></div><div><h3>Customer care</h3><a href="/?page=contact">Contact &amp; support</a><a href="/?page=order">Track order</a><a href="/?page=ticket">Track support ticket</a><a href="/?page=policy">Shipping &amp; returns</a><a href="/?page=privacy">Privacy</a></div><div><h3>Your account</h3><a href="/?page=account">Orders and profile</a><a href="/?page=tickets">Support tickets</a><a href="/?page=wishlist">Wishlist</a><a href="<?=e(appReleaseInfo()['downloadUrl'])?>" download="zillzill-app.apk">Download Android app (APK)</a></div></div><small>© <?=date('Y')?> ZillZill Clothes.</small></div></footer>
 <div class="zz-modal" id="qv-modal" role="dialog" aria-modal="true" aria-labelledby="qv-title" hidden>
  <div class="zz-modal-panel qv-panel">
   <button type="button" class="zz-modal-close" data-qv-close aria-label="Close quick preview"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
