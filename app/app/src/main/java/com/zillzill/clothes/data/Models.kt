@@ -288,6 +288,8 @@ data class OrderSummaryDto(
     val orderNumber: String = "",
     val status: String = "",
     val paymentStatus: String = "unpaid",
+    val paymentMethod: String = "cod",
+    val paymentMethodLabel: String = "Cash on Delivery",
     val subtotalPaise: Int = 0,
     val shippingPaise: Int = 0,
     val totalPaise: Int = 0,
@@ -309,6 +311,8 @@ data class OrderDetailDto(
     val orderNumber: String = "",
     val status: String = "",
     val paymentStatus: String = "unpaid",
+    val paymentMethod: String = "cod",
+    val paymentMethodLabel: String = "Cash on Delivery",
     val customerName: String = "",
     val email: String = "",
     val phone: String = "",
@@ -339,6 +343,8 @@ data class CheckoutResponse(
     val subtotalPaise: Int = 0,
     val shippingPaise: Int = 0,
     val totalPaise: Int = 0,
+    val paymentMethod: String = "cod",
+    val paymentMethodLabel: String = "Cash on Delivery",
 )
 
 data class NotificationDto(
@@ -392,6 +398,7 @@ data class CheckoutRequest(
     val pin: String,
     val items: List<CheckoutItemPayload>,
     val isBuyNow: Boolean = false,
+    val paymentMethod: String = "cod",
 )
 
 data class CartResponse(

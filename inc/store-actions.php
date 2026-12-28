@@ -144,13 +144,13 @@ function handleStoreAction(): void {
   $subtotal=0;foreach($items as $i){$p=$products[$i['id']];if(!in_array($i['size'],sizes($p),true)||$i['qty']>productSizeAvailable($p,(string)$i['size']))throw new RuntimeException('Selected size stock changed. Please review your bag.');$subtotal+=(int)$p['price_paise']*(int)$i['qty'];}
   $shipping=(int)setting('shipping_paise','0');$total=$subtotal+$shipping;if($total!==(int)($_SESSION['checkout_quote']??-1))throw new RuntimeException('Prices or shipping changed. Review the updated total.');if($total>4294967295)throw new RuntimeException('Order value too high.');
   $number='ZZ-'.strtoupper(bin2hex(random_bytes(7)));$full=implode(', ',[$addr,$city,$region,$pin,'India']);
-  q('INSERT INTO orders(user_id,order_number,checkout_token,customer_name,email,phone,address,subtotal_paise,shipping_paise,total_paise) VALUES (?,?,?,?,?,?,?,?,?,?)',[$uid,$number,$token,$name,$email,$phone,$full,$subtotal,$shipping,$total]);$oid=(int)$db->lastInsertId();
+  ensurePaymentMethodSchema();$payMethod=normalizePaymentMethod(val('payment_method',32,false));$payLabel=paymentMethodLabel($payMethod);q('INSERT INTO orders(user_id,order_number,checkout_token,customer_name,email,phone,address,subtotal_paise,shipping_paise,total_paise,payment_method) VALUES (?,?,?,?,?,?,?,?,?,?,?)',[$uid,$number,$token,$name,$email,$phone,$full,$subtotal,$shipping,$total,$payMethod]);$oid=(int)$db->lastInsertId();
   foreach($items as $i){$p=$products[$i['id']];q('INSERT INTO order_items(order_id,product_id,product_name,sku,size,quantity,price_paise) VALUES (?,?,?,?,?,?,?)',[$oid,$p['id'],$p['name'],$p['sku'],$i['size'],$i['qty'],$p['price_paise']]);decrementSizeStock((int)$p['id'],(string)$i['size'],(int)$i['qty']);}
   foreach($group as $id=>$qty)q('UPDATE products SET stock=stock-?,row_version=row_version+1 WHERE id=?',[$qty,$id]);
-  $title='Order received: '.$number;$msg='Your cash-on-delivery order of '.money($total).' has been placed. Order number: '.$number.'.';
+  $title='Order received: '.$number;$msg='Your '.$payLabel.' order of '.money($total).' has been placed'.($payMethod==='cod'?'':' (payment pending — online gateway will be enabled soon)').'. Order number: '.$number.'.';
   if($uid)notif($uid,$oid,$title,$msg);
   $emails=[queueEmail($email,$title,$msg)];
-  foreach(all("SELECT id,email FROM users WHERE role='admin' AND active=1") as $a){$t='New order: '.$number;$m='A new '.($uid?'':'guest ').'order of '.money($total).' needs your attention in the admin panel.';notif((int)$a['id'],$oid,$t,$m);$emails[]=queueEmail($a['email'],$t,$m);}
+  foreach(all("SELECT id,email FROM users WHERE role='admin' AND active=1") as $a){$t='New order: '.$number;$m='A new '.($uid?'':'guest ').$payLabel.' order of '.money($total).' needs your attention in the admin panel.';notif((int)$a['id'],$oid,$t,$m);$emails[]=queueEmail($a['email'],$t,$m);}
   $db->commit();rememberGuestOrder($number,$email);if($isBuyNow){unset($_SESSION['buy_now'],$_SESSION['checkout_mode']);}else{saveCart([]);unset($_SESSION['checkout_mode']);}unset($_SESSION['checkout_token']);deliver($emails);flash('Order placed successfully. Save your order number '.$number.' to track delivery.');redir('/?page=order&number='.rawurlencode($number));
  case 'order_track':
   $back='/?page=order';rate('order_track',12);
