@@ -501,6 +501,7 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         state: String,
         pin: String,
         isBuyNow: Boolean = false,
+        paymentMethod: String = "cod",
         onSuccess: (String) -> Unit,
         onError: (String) -> Unit,
     ) {
@@ -516,6 +517,7 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
                 pin = pin.trim(),
                 items = targetItems.map { CheckoutItemPayload(it.productId, it.size, it.quantity) },
                 isBuyNow = isBuyNow,
+                paymentMethod = paymentMethod,
             )
             runCatching { api.checkout(req) }
                 .onSuccess { res ->
