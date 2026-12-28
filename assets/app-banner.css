@@ -1,7 +1,7 @@
 .zz-app-bar {
-  background: var(--cream, #f4f0e9);
-  border-bottom: 1px solid var(--line, #ddd8cf);
-  color: var(--ink, #232321);
+  background: #F5F1EB;
+  border-bottom: 1px solid #E5DFD5;
+  color: #1A1817;
 }
 .zz-app-bar[hidden] {
   display: none !important;
@@ -23,8 +23,8 @@
   flex: 0 0 auto;
   width: 38px;
   height: 38px;
-  background: var(--ink, #232321);
-  color: #fff;
+  background: #1A1817;
+  color: #FFFFFF;
   display: grid;
   place-items: center;
   font-family: Georgia, 'Times New Roman', serif;
@@ -40,12 +40,12 @@
   font-size: 13px;
   font-weight: 700;
   line-height: 1.25;
-  color: var(--ink, #232321);
+  color: #1A1817;
 }
 .zz-app-bar-sub {
   display: block;
   font-size: 12px;
-  color: var(--muted, #6d6b65);
+  color: #5C554E;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -60,20 +60,21 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  background: var(--accent, #b74717);
-  color: #fff;
-  border: 1px solid var(--accent, #b74717);
+  background: #1A1817;
+  color: #FFFFFF;
+  border: 1px solid #1A1817;
   padding: 8px 14px;
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
   white-space: nowrap;
-  transition: opacity 0.18s ease;
+  transition: background 0.18s ease, border-color 0.18s ease;
 }
 .zz-app-bar-btn:hover {
-  opacity: 0.9;
-  color: #fff;
+  background: #33302E;
+  border-color: #33302E;
+  color: #FFFFFF;
 }
 .zz-app-bar-btn svg {
   width: 14px;
@@ -87,7 +88,7 @@
 .zz-app-bar-close {
   border: 0;
   background: transparent;
-  color: var(--muted, #6d6b65);
+  color: #5C554E;
   width: 32px;
   height: 32px;
   display: inline-flex;
@@ -96,7 +97,7 @@
   padding: 0;
 }
 .zz-app-bar-close:hover {
-  color: var(--ink, #232321);
+  color: #1A1817;
 }
 .zz-app-bar-close svg {
   width: 16px;
@@ -107,32 +108,32 @@
   stroke-linecap: round;
 }
 
-/* Editorial Homepage App Download Banner */
+/* Editorial Homepage App Download Banner — Warm Sand / Linen Theme */
 .zz-app-banner-wrap {
   padding-top: 24px;
   padding-bottom: 56px;
 }
 .zz-app-banner {
-  background: var(--ink, #232321);
-  color: #fff;
+  background: #F5F1EB;
+  color: #1A1817;
   display: grid;
   grid-template-columns: 1.35fr 0.65fr;
   gap: 32px;
   align-items: center;
   padding: clamp(28px, 5vw, 56px);
-  border: 1px solid var(--ink, #232321);
+  border: 1px solid #E5DFD5;
 }
 .zz-app-banner .eyebrow {
-  color: #f3a67c;
+  color: #5C554E;
   margin-bottom: 12px;
 }
 .zz-app-banner h2 {
-  color: #fff;
+  color: #1A1817;
   font-size: clamp(28px, 3.6vw, 44px);
   margin-bottom: 14px;
 }
 .zz-app-banner-desc {
-  color: #d6d2c9;
+  color: #5C554E;
   font-size: 15px;
   line-height: 1.6;
   max-width: 520px;
@@ -145,10 +146,11 @@
   margin-bottom: 24px;
 }
 .zz-app-banner-perks span {
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  color: #f4f0e9;
+  background: #FFFFFF;
+  border: 1px solid #E2DCD2;
+  color: #1A1817;
   font-size: 12px;
-  padding: 5px 10px;
+  padding: 6px 11px;
   letter-spacing: 0.02em;
 }
 .zz-app-banner-cta {
@@ -158,13 +160,14 @@
   gap: 14px;
 }
 .zz-app-banner-cta .btn.accent {
-  background: var(--accent, #b74717);
-  border-color: var(--accent, #b74717);
-  color: #fff;
+  background: #1A1817;
+  border-color: #1A1817;
+  color: #FFFFFF;
 }
 .zz-app-banner-cta .btn.accent:hover {
-  background: #9f3c12;
-  border-color: #9f3c12;
+  background: #33302E;
+  border-color: #33302E;
+  color: #FFFFFF;
 }
 .zz-app-banner-cta .btn svg {
   width: 17px;
@@ -177,14 +180,15 @@
 }
 .zz-app-banner-meta {
   font-size: 12px;
-  color: #b7b3aa;
+  color: #5C554E;
 }
 .zz-app-phone {
-  background: var(--cream, #f4f0e9);
-  color: var(--ink, #232321);
-  border: 6px solid #353431;
-  padding: 20px 18px;
-  max-width: 240px;
+  background: #FAF8F5;
+  color: #1A1817;
+  border: 1px solid #E5DFD5;
+  box-shadow: 0 12px 32px rgba(26, 24, 23, 0.08);
+  padding: 22px 18px;
+  max-width: 248px;
   width: 100%;
   margin-left: auto;
   display: flex;
@@ -195,7 +199,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  border-bottom: 1px solid var(--line, #ddd8cf);
+  border-bottom: 1px solid #E5DFD5;
   padding-bottom: 10px;
 }
 .zz-app-phone-brand {
@@ -204,10 +208,12 @@
   font-size: 20px;
   letter-spacing: -0.06em;
   line-height: 1;
+  color: #1A1817;
 }
 .zz-app-phone-badge {
-  background: var(--accent, #b74717);
-  color: #fff;
+  background: #FFFFFF;
+  color: #1A1817;
+  border: 1px solid #E2DCD2;
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -215,8 +221,8 @@
   padding: 3px 7px;
 }
 .zz-app-phone-card {
-  background: #fff;
-  border: 1px solid var(--line, #ddd8cf);
+  background: #FFFFFF;
+  border: 1px solid #E2DCD2;
   padding: 12px;
 }
 .zz-app-phone-card strong {
@@ -224,15 +230,16 @@
   font-family: Georgia, 'Times New Roman', serif;
   font-size: 16px;
   font-weight: 400;
+  color: #1A1817;
   margin-bottom: 4px;
 }
 .zz-app-phone-card span {
   font-size: 11px;
-  color: var(--muted, #6d6b65);
+  color: #5C554E;
 }
 .zz-app-phone-cta {
-  background: var(--ink, #232321);
-  color: #fff;
+  background: #1A1817;
+  color: #FFFFFF;
   text-align: center;
   font-size: 11px;
   font-weight: 700;
