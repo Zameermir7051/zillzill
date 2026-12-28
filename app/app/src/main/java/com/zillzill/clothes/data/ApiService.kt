@@ -20,6 +20,9 @@ interface ZillZillApi {
     @GET("mobile_api.php?action=home")
     suspend fun getHome(): HomeResponse
 
+    @GET("mobile_api.php?action=app_version")
+    suspend fun getAppVersion(): AppVersionResponse
+
     @GET("mobile_api.php?action=products")
     suspend fun getProducts(
         @Query("q") query: String = "",

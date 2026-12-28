@@ -1,6 +1,16 @@
+import java.util.Base64
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+}
+
+val debugKeystoreB64 = file("zillzill-debug.keystore.b64")
+val decodedDebugKeystore = File(rootProject.projectDir, ".gradle/zillzill-debug.keystore")
+if (debugKeystoreB64.exists()) {
+    decodedDebugKeystore.parentFile.mkdirs()
+    val raw = debugKeystoreB64.readText().replace("\\s".toRegex(), "")
+    decodedDebugKeystore.writeBytes(Base64.getDecoder().decode(raw))
 }
 
 android {
@@ -11,10 +21,21 @@ android {
         applicationId = "com.zillzill.clothes"
         minSdk = 24
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
 
         buildConfigField("String", "API_BASE_URL", "\"https://zillzill.site.je/\"")
+    }
+
+    signingConfigs {
+        getByName("debug") {
+            if (decodedDebugKeystore.exists()) {
+                storeFile = decodedDebugKeystore
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
     }
 
     buildTypes {

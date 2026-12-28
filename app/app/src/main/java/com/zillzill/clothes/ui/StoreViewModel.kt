@@ -1,13 +1,16 @@
 package com.zillzill.clothes.ui
 
 import android.app.Application
+import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.zillzill.clothes.BuildConfig
 import com.zillzill.clothes.data.*
 import kotlinx.coroutines.launch
+import java.io.File
 
 class StoreViewModel(application: Application) : AndroidViewModel(application) {
     private val store = LocalStore(application)
@@ -86,6 +89,21 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
     var toastMessage by mutableStateOf<String?>(null)
         private set
 
+    var availableUpdate by mutableStateOf<AppUpdateDto?>(null)
+        private set
+    var updateDismissed by mutableStateOf(false)
+        private set
+    var isCheckingUpdate by mutableStateOf(false)
+        private set
+    var isDownloadingUpdate by mutableStateOf(false)
+        private set
+    var updateDownloadProgress by mutableStateOf(0f)
+        private set
+    var updateError by mutableStateOf<String?>(null)
+        private set
+    var downloadedApkFile by mutableStateOf<File?>(null)
+        private set
+
     val cartCount: Int get() = cart.sumOf { it.quantity }
     val cartSubtotalPaise: Int get() = cart.sumOf { it.pricePaise * it.quantity }
     val cartShippingPaise: Int
@@ -116,6 +134,89 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         toastMessage = null
     }
 
+    private fun applyAppUpdate(info: AppUpdateDto?, manual: Boolean) {
+        if (info != null && info.versionCode > BuildConfig.VERSION_CODE && info.downloadUrl.isNotBlank()) {
+            availableUpdate = info
+            if (manual) {
+                updateDismissed = false
+                updateError = null
+            }
+        } else {
+            availableUpdate = null
+            if (manual) {
+                showToast("You're on the latest version (v${BuildConfig.VERSION_NAME})")
+            }
+        }
+    }
+
+    fun checkForUpdates(manual: Boolean = true) {
+        if (isCheckingUpdate) return
+        viewModelScope.launch {
+            isCheckingUpdate = true
+            runCatching { api.getAppVersion() }
+                .onSuccess { res ->
+                    if (res.ok) {
+                        applyAppUpdate(res.appUpdate, manual = manual)
+                    } else if (manual) {
+                        showToast(res.error ?: "Could not check for updates.")
+                    }
+                }
+                .onFailure {
+                    if (manual) showToast("Could not check for updates.")
+                }
+            isCheckingUpdate = false
+        }
+    }
+
+    fun dismissUpdate() {
+        if (availableUpdate?.forceUpdate == true) return
+        updateDismissed = true
+    }
+
+    fun downloadAndInstallUpdate(context: Context) {
+        val info = availableUpdate ?: return
+        if (isDownloadingUpdate) return
+        val existing = downloadedApkFile
+        if (existing != null && existing.exists()) {
+            installDownloadedApk(context)
+            return
+        }
+        viewModelScope.launch {
+            isDownloadingUpdate = true
+            updateDownloadProgress = 0f
+            updateError = null
+            runCatching {
+                AppUpdater.downloadApk(context.applicationContext, info.downloadUrl) { progress ->
+                    updateDownloadProgress = progress
+                }
+            }.onSuccess { apkFile ->
+                downloadedApkFile = apkFile
+                isDownloadingUpdate = false
+                installDownloadedApk(context)
+            }.onFailure { err ->
+                isDownloadingUpdate = false
+                updateError = err.localizedMessage ?: "Download failed. Please try again."
+            }
+        }
+    }
+
+    fun installDownloadedApk(context: Context) {
+        val apkFile = downloadedApkFile ?: return
+        if (!apkFile.exists()) {
+            downloadedApkFile = null
+            updateError = "Update file was cleared. Tap Update to download again."
+            return
+        }
+        val launched = runCatching { AppUpdater.launchInstaller(context, apkFile) }.getOrElse {
+            updateError = it.localizedMessage ?: "Unable to launch installer."
+            return
+        }
+        if (!launched) {
+            showToast("Enable 'Install unknown apps' for ZillZill, then return and tap Install Now.")
+        }
+    }
+
+
     fun loadHome() {
         viewModelScope.launch {
             isLoadingHome = true
@@ -132,6 +233,7 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
                             cart = res.cart
                             store.saveCart(res.cart)
                         }
+                        applyAppUpdate(res.appUpdate, manual = false)
                     } else {
                         homeError = res.error ?: "Unable to load storefront."
                     }

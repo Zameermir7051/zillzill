@@ -268,6 +268,30 @@ function mobileWishlistIds(?array $u): array {
     return array_map(fn($r) => (int)$r['product_id'], $rows);
 }
 
+function mobileAppUpdatePayload(): array {
+    $fallback = [
+        'versionCode' => 2,
+        'versionName' => '1.1.0',
+        'downloadUrl' => 'https://github.com/Zameermir7051/zillzill/releases/latest/download/zillzill-app.apk',
+        'releaseNotes' => '',
+        'forceUpdate' => false,
+    ];
+    $file = __DIR__.'/app_version.json';
+    if (!is_file($file)) return $fallback;
+    $raw = @file_get_contents($file);
+    if ($raw === false) return $fallback;
+    $data = json_decode($raw, true);
+    if (!is_array($data)) return $fallback;
+    return [
+        'versionCode' => max(1, (int)($data['versionCode'] ?? $fallback['versionCode'])),
+        'versionName' => trim((string)($data['versionName'] ?? $fallback['versionName'])),
+        'downloadUrl' => trim((string)($data['downloadUrl'] ?? $fallback['downloadUrl'])),
+        'releaseNotes' => trim((string)($data['releaseNotes'] ?? '')),
+        'forceUpdate' => !empty($data['forceUpdate']),
+    ];
+}
+
+
 $act = (string)($_GET['action'] ?? '');
 $method = (string)($_SERVER['REQUEST_METHOD'] ?? 'GET');
 
@@ -293,6 +317,14 @@ try {
                 'whatsappPhone' => preg_replace('/[^0-9]/', '', (string)setting('whatsapp_phone', '')) ?? '',
                 'shippingPaise' => (int)setting('shipping_paise', '9900'),
                 'freeShippingPaise' => (int)setting('free_shipping_paise', '199900'),
+                'appUpdate' => mobileAppUpdatePayload(),
+            ]);
+        }
+
+        case 'app_version': {
+            mobileJson([
+                'ok' => true,
+                'appUpdate' => mobileAppUpdatePayload(),
             ]);
         }
 

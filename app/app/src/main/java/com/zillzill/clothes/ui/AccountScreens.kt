@@ -26,6 +26,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.zillzill.clothes.BuildConfig
 import com.zillzill.clothes.data.AddressDto
 import com.zillzill.clothes.data.AddressSaveRequest
 import com.zillzill.clothes.data.formatInr
@@ -256,6 +257,19 @@ fun AccountScreen(
                     )
                 }
             }
+        }
+
+        item {
+            val upd = vm.availableUpdate
+            AccountMenuItem(
+                title = "App updates",
+                subtitle = when {
+                    vm.isCheckingUpdate -> "Checking for updates..."
+                    upd != null -> "Update available: v${upd.versionName} (installed v${BuildConfig.VERSION_NAME})"
+                    else -> "Installed v${BuildConfig.VERSION_NAME} · Tap to check"
+                },
+                onClick = { vm.checkForUpdates(manual = true) },
+            )
         }
     }
 }

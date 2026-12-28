@@ -10,6 +10,9 @@ import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -321,6 +324,96 @@ private fun ZillZillApp(vm: StoreViewModel = viewModel()) {
                 )
             }
         }
+    }
+
+    val upd = vm.availableUpdate
+    if (upd != null && (!vm.updateDismissed || upd.forceUpdate)) {
+        val context = LocalContext.current
+        val hasDownloaded = vm.downloadedApkFile?.exists() == true
+        AlertDialog(
+            onDismissRequest = { if (!upd.forceUpdate && !vm.isDownloadingUpdate) vm.dismissUpdate() },
+            containerColor = Color.White,
+            title = {
+                Text(
+                    text = "Update available (v${upd.versionName})",
+                    fontFamily = FontFamily.Serif,
+                    fontSize = 20.sp,
+                    color = Ink,
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = upd.releaseNotes.ifBlank {
+                            "A newer version of ZillZill Clothes is ready to install."
+                        },
+                        fontSize = 14.sp,
+                        color = Ink,
+                    )
+                    if (vm.isDownloadingUpdate) {
+                        val pct = (vm.updateDownloadProgress * 100).toInt()
+                        if (vm.updateDownloadProgress > 0f) {
+                            LinearProgressIndicator(
+                                progress = { vm.updateDownloadProgress },
+                                modifier = Modifier.fillMaxWidth(),
+                                color = Ink,
+                                trackColor = Line,
+                            )
+                            Text("Downloading update… $pct%", fontSize = 12.sp, color = Muted)
+                        } else {
+                            LinearProgressIndicator(
+                                modifier = Modifier.fillMaxWidth(),
+                                color = Ink,
+                                trackColor = Line,
+                            )
+                            Text("Downloading update…", fontSize = 12.sp, color = Muted)
+                        }
+                    } else if (hasDownloaded) {
+                        Text(
+                            "Download complete. Tap Install Now to update.",
+                            fontSize = 12.sp,
+                            color = Accent,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    val err = vm.updateError
+                    if (!err.isNullOrBlank()) {
+                        Text(err, fontSize = 12.sp, color = Color(0xFFB3261E))
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (hasDownloaded) {
+                            vm.installDownloadedApk(context)
+                        } else {
+                            vm.downloadAndInstallUpdate(context)
+                        }
+                    },
+                    enabled = !vm.isDownloadingUpdate,
+                    colors = ButtonDefaults.buttonColors(containerColor = Ink, contentColor = Color.White),
+                ) {
+                    Text(
+                        when {
+                            vm.isDownloadingUpdate -> "DOWNLOADING…"
+                            hasDownloaded -> "INSTALL NOW"
+                            else -> "UPDATE NOW"
+                        }
+                    )
+                }
+            },
+            dismissButton = {
+                if (!upd.forceUpdate) {
+                    TextButton(
+                        onClick = { vm.dismissUpdate() },
+                        enabled = !vm.isDownloadingUpdate,
+                    ) {
+                        Text("LATER", color = Muted)
+                    }
+                }
+            },
+        )
     }
 }
 

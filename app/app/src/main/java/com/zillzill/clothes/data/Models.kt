@@ -184,6 +184,20 @@ data class ProductDetailDto(
     val related: List<ProductSummary> = emptyList(),
 )
 
+data class AppUpdateDto(
+    val versionCode: Int = 0,
+    val versionName: String = "",
+    val downloadUrl: String = "",
+    val releaseNotes: String = "",
+    val forceUpdate: Boolean = false,
+)
+
+data class AppVersionResponse(
+    val ok: Boolean = false,
+    val error: String? = null,
+    val appUpdate: AppUpdateDto? = null,
+)
+
 data class HomeResponse(
     val ok: Boolean = false,
     val error: String? = null,
@@ -194,6 +208,7 @@ data class HomeResponse(
     val whatsappPhone: String = "",
     val shippingPaise: Int = 9900,
     val freeShippingPaise: Int = 199900,
+    val appUpdate: AppUpdateDto? = null,
 )
 
 data class ProductsResponse(
