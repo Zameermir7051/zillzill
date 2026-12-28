@@ -35,6 +35,8 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         private set
     var cart by mutableStateOf<List<CartItem>>(emptyList())
         private set
+    var buyNowItem by mutableStateOf<CartItem?>(null)
+        private set
 
     var shopProducts by mutableStateOf<List<ProductSummary>>(emptyList())
         private set
@@ -89,6 +91,13 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
     val cartShippingPaise: Int
         get() = if (cart.isEmpty() || (freeShippingPaise > 0 && cartSubtotalPaise >= freeShippingPaise)) 0 else shippingPaise
     val cartTotalPaise: Int get() = cartSubtotalPaise + cartShippingPaise
+    fun checkoutItems(isBuyNow: Boolean): List<CartItem> = if (isBuyNow) listOfNotNull(buyNowItem) else cart
+    fun checkoutTotalPaise(isBuyNow: Boolean): Int {
+        val items = checkoutItems(isBuyNow)
+        val sub = items.sumOf { it.pricePaise * it.quantity }
+        val ship = if (items.isEmpty() || (freeShippingPaise > 0 && sub >= freeShippingPaise)) 0 else shippingPaise
+        return sub + ship
+    }
 
     init {
         viewModelScope.launch {
@@ -235,6 +244,24 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { store.saveCart(current) }
     }
 
+    fun startBuyNow(product: ProductDetailDto, size: String, maxStock: Int): Boolean {
+        if (maxStock <= 0) {
+            showToast("This size is currently sold out.")
+            return false
+        }
+        buyNowItem = CartItem(
+            productId = product.id,
+            name = product.name,
+            color = product.color,
+            image = product.gallery.firstOrNull() ?: product.image,
+            size = size,
+            pricePaise = product.pricePaise,
+            quantity = 1,
+            maxStock = maxStock,
+        )
+        return true
+    }
+
     fun clearCart() {
         cart = emptyList()
         viewModelScope.launch { store.saveCart(emptyList()) }
@@ -248,10 +275,12 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         city: String,
         state: String,
         pin: String,
+        isBuyNow: Boolean = false,
         onSuccess: (String) -> Unit,
         onError: (String) -> Unit,
     ) {
         viewModelScope.launch {
+            val targetItems = checkoutItems(isBuyNow)
             val req = CheckoutRequest(
                 name = name.trim(),
                 email = email.trim(),
@@ -260,12 +289,12 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
                 city = city.trim(),
                 state = state.trim(),
                 pin = pin.trim(),
-                items = cart.map { CheckoutItemPayload(it.productId, it.size, it.quantity) },
+                items = targetItems.map { CheckoutItemPayload(it.productId, it.size, it.quantity) },
             )
             runCatching { api.checkout(req) }
                 .onSuccess { res ->
                     if (res.ok && !res.orderNumber.isNullOrBlank()) {
-                        clearCart()
+                        if (isBuyNow) buyNowItem = null else clearCart()
                         loadHome()
                         onSuccess(res.orderNumber)
                     } else {

@@ -93,10 +93,11 @@ function sendQueued(int $id): bool {
 }
 function deliver(array $ids): void {foreach(array_slice($ids,0,2) as $id){try{sendQueued((int)$id);}catch(Throwable $e){error_log('ZillZill email delivery failed');}}}
 function cart(): array {return $_SESSION['cart']??[];}
+function buyNowItems(): array {return $_SESSION['buy_now']??[];}
 function cartCount(): int {return array_sum(array_column(cart(),'qty'));}
 function sizes(array $p): array {return array_values(array_filter(array_map('trim',explode(',',$p['sizes']))));}
 function product(int $id,bool $lock=false): ?array {return one('SELECT p.* FROM products p JOIN categories c ON c.id=p.category_id WHERE p.id=? AND p.active=1 AND c.active=1'.($lock?' FOR UPDATE':''),[$id]);}
-function cartRows(): array {$rows=[];foreach(cart() as $key=>$i){$p=product((int)$i['id']);$avail=$p?productSizeAvailable($p,(string)$i['size']):0;$rows[]=['key'=>$key,'product'=>$p,'id'=>$i['id'],'size'=>$i['size'],'qty'=>$i['qty'],'avail'=>$avail,'valid'=>$p&&in_array($i['size'],sizes($p),true)&&$i['qty']<=$avail];}return $rows;}
+function cartRows(?array $source=null): array {$rows=[];foreach(($source??cart()) as $key=>$i){$p=product((int)$i['id']);$avail=$p?productSizeAvailable($p,(string)$i['size']):0;$rows[]=['key'=>$key,'product'=>$p,'id'=>$i['id'],'size'=>$i['size'],'qty'=>$i['qty'],'avail'=>$avail,'valid'=>$p&&in_array($i['size'],sizes($p),true)&&$i['qty']<=$avail];}return $rows;}
 function totalRows(array $rows): int {$n=0;foreach($rows as $r)if($r['product'])$n+=(int)$r['product']['price_paise']*(int)$r['qty'];return $n;}
 function stateLabel(string $s): string {return ucfirst($s);}
 function uploadImage(string $old=''): string {

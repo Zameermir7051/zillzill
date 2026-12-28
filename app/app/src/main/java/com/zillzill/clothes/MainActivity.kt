@@ -180,6 +180,7 @@ private fun ZillZillApp(vm: StoreViewModel = viewModel()) {
                     productId = id,
                     onBack = { navController.popBackStack() },
                     onProductClick = { pid -> navController.navigate("product/$pid") },
+                    onBuyNow = { navController.navigate("checkout_buy_now") },
                 )
             }
             composable("cart") {
@@ -192,6 +193,20 @@ private fun ZillZillApp(vm: StoreViewModel = viewModel()) {
             composable("checkout") {
                 CheckoutScreen(
                     vm = vm,
+                    isBuyNow = false,
+                    onBack = { navController.popBackStack() },
+                    onOrderPlaced = { num ->
+                        vm.showToast("Order placed: $num")
+                        navController.navigate("order/${Uri.encode(num)}") {
+                            popUpTo("home")
+                        }
+                    },
+                )
+            }
+            composable("checkout_buy_now") {
+                CheckoutScreen(
+                    vm = vm,
+                    isBuyNow = true,
                     onBack = { navController.popBackStack() },
                     onOrderPlaced = { num ->
                         vm.showToast("Order placed: $num")

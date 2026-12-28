@@ -33,11 +33,11 @@ function handleStoreAction(): void {
   unset($_SESSION['pending_signup_email']);redir('/?page=register');
  case 'login':
   $next=trim((string)($_POST['next']??''));
-  $safeNext=($next!==''&&preg_match('/^(?:checkout|cart|wishlist|account|orders)$/',$next))?'/?page='.$next:'/?page=account';
+  $safeNext=$next==='checkout_buy_now'?'/?page=checkout&mode=buy_now':(($next!==''&&preg_match('/^(?:checkout|cart|wishlist|account|orders)$/',$next))?'/?page='.$next:'/?page=account');
   $back=$next!==''?'/?page=login&next='.rawurlencode($next):'/?page=login';
   $u=authenticate();loginUser($u);flash('Welcome back.');redir($safeNext);
  case 'logout':
-  unset($_SESSION['uid'],$_SESSION['session_version'],$_SESSION['cart'],$_SESSION['checkout_token']);session_regenerate_id(true);$_SESSION['csrf']=bin2hex(random_bytes(32));redir('/');
+  unset($_SESSION['uid'],$_SESSION['session_version'],$_SESSION['cart'],$_SESSION['buy_now'],$_SESSION['checkout_mode'],$_SESSION['checkout_token']);session_regenerate_id(true);$_SESSION['csrf']=bin2hex(random_bytes(32));redir('/');
  case 'forgot':
   $back='/?page=forgot';rate('reset',5);$email=emailValue();$u=one('SELECT id,email FROM users WHERE email=? AND active=1',[$email]);
   if($u&&mailConfigured()){
@@ -79,7 +79,17 @@ function handleStoreAction(): void {
   $size=val('size',80);$qty=intValue('qty',1,20);if(!in_array($size,sizes($p),true))throw new RuntimeException('Choose a valid size.');
   $sizeAvail=productSizeAvailable($p,$size);
   if($sizeAvail<=0)throw new RuntimeException('Size '.$size.' is currently out of stock.');
-  $items=cart();$key=$id.'|'.$size;$existingKeyQty=(int)($items[$key]['qty']??0);
+  $isBuyNow=(($_POST['buy_now']??'')==='1');
+  $key=$id.'|'.$size;
+  if($isBuyNow){
+   if(setting('store_open')!=='1')throw new RuntimeException('Checkout is currently unavailable.');
+   if($qty>$sizeAvail)throw new RuntimeException('Only '.$sizeAvail.' left in size '.$size.'.');
+   if($qty>$p['stock']||$qty>20)throw new RuntimeException('Not enough available stock.');
+   $_SESSION['buy_now']=[$key=>['id'=>$id,'size'=>$size,'qty'=>$qty]];
+   unset($_SESSION['checkout_token']);
+   redir('/?page=checkout&mode=buy_now');
+  }
+  $items=cart();$existingKeyQty=(int)($items[$key]['qty']??0);
   if($existingKeyQty+$qty>$sizeAvail)throw new RuntimeException('Only '.$sizeAvail.' left in size '.$size.'.');
   $sum=$qty;foreach($items as $i)if((int)$i['id']===$id)$sum+=$i['qty'];if($sum>$p['stock']||$sum>20)throw new RuntimeException('Not enough available stock.');
   $items[$key]=['id'=>$id,'size'=>$size,'qty'=>$existingKeyQty+$qty];$_SESSION['cart']=$items;
@@ -118,7 +128,8 @@ function handleStoreAction(): void {
   else{q('INSERT INTO wishlist(user_id,product_id) VALUES (?,?)',[$u['id'],$id]);flash('Saved to wishlist.');}
   redir($back);
  case 'place_order':
-  $back='/?page=checkout';$u=me();$token=val('token',64);ensureStorefrontFeaturesSchema();
+  $isBuyNow=(($_POST['mode']??'')==='buy_now')&&(($_SESSION['checkout_mode']??'')==='buy_now');
+  $back=$isBuyNow?'/?page=checkout&mode=buy_now':'/?page=checkout';$u=me();$token=val('token',64);ensureStorefrontFeaturesSchema();
   $existing=one('SELECT order_number,email FROM orders WHERE checkout_token=?',[$token]);
   if($existing){rememberGuestOrder((string)$existing['order_number'],(string)$existing['email']);redir('/?page=order&number='.rawurlencode($existing['order_number']));}
   if(empty($_SESSION['checkout_token'])||!hash_equals($_SESSION['checkout_token'],$token))throw new RuntimeException('Checkout expired. Reload and try again.');
@@ -126,7 +137,7 @@ function handleStoreAction(): void {
   $name=val('name',120);$email=$u?(string)$u['email']:emailValue('email');$uid=$u?(int)$u['id']:null;
   $phone=val('phone',32);if(!preg_match('/^[+0-9() -]{7,32}$/D',$phone))throw new RuntimeException('Enter a valid phone number.');
   $addr=val('address',1000);$city=val('city',120);$region=val('region',120);$pin=val('pin',6);if(!preg_match('/^[1-9][0-9]{5}$/D',$pin))throw new RuntimeException('Enter a valid Indian PIN code.');
-  $items=cart();if(!$items)throw new RuntimeException('Bag is empty.');
+  $items=$isBuyNow?buyNowItems():cart();if(!$items)throw new RuntimeException($isBuyNow?'Buy now session expired. Select the item again.':'Bag is empty.');
   $db->beginTransaction();$open=q("SELECT value FROM settings WHERE name='store_open' FOR UPDATE")->fetchColumn();if($open!=='1')throw new RuntimeException('The store is not accepting orders yet.');
   $group=[];foreach($items as $i)$group[(int)$i['id']]=($group[(int)$i['id']]??0)+(int)$i['qty'];ksort($group);
   $products=[];foreach($group as $id=>$qty){$p=product($id,true);if(!$p||$qty>$p['stock'])throw new RuntimeException('Stock changed. Please review your bag.');$products[$id]=$p;}
@@ -140,7 +151,7 @@ function handleStoreAction(): void {
   if($uid)notif($uid,$oid,$title,$msg);
   $emails=[queueEmail($email,$title,$msg)];
   foreach(all("SELECT id,email FROM users WHERE role='admin' AND active=1") as $a){$t='New order: '.$number;$m='A new '.($uid?'':'guest ').'order of '.money($total).' needs your attention in the admin panel.';notif((int)$a['id'],$oid,$t,$m);$emails[]=queueEmail($a['email'],$t,$m);}
-  $db->commit();rememberGuestOrder($number,$email);$_SESSION['cart']=[];unset($_SESSION['checkout_token']);deliver($emails);flash('Order placed successfully. Save your order number '.$number.' to track delivery.');redir('/?page=order&number='.rawurlencode($number));
+  $db->commit();rememberGuestOrder($number,$email);if($isBuyNow){unset($_SESSION['buy_now'],$_SESSION['checkout_mode']);}else{$_SESSION['cart']=[];unset($_SESSION['checkout_mode']);}unset($_SESSION['checkout_token']);deliver($emails);flash('Order placed successfully. Save your order number '.$number.' to track delivery.');redir('/?page=order&number='.rawurlencode($number));
  case 'order_track':
   $back='/?page=order';rate('order_track',12);
   $num=strtoupper(val('order_number',40));$email=emailValue('email');

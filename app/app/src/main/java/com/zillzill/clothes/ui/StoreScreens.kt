@@ -277,6 +277,7 @@ fun ProductDetailScreen(
     productId: Int,
     onBack: () -> Unit,
     onProductClick: (Int) -> Unit,
+    onBuyNow: () -> Unit,
 ) {
     LaunchedEffect(productId) {
         vm.loadProduct(productId)
@@ -552,15 +553,18 @@ fun ProductDetailScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 SecondaryButton(
-                    text = if (product.inWishlist) "SAVED" else "WISHLIST",
-                    onClick = { vm.toggleWishlist(product.id) },
-                    modifier = Modifier.weight(0.4f),
-                )
-                PrimaryButton(
                     text = if (sizeAvail > 0) "ADD TO BAG" else "SOLD OUT",
                     enabled = sizeAvail > 0,
                     onClick = { vm.addToCart(product, selectedSize, sizeAvail) },
-                    modifier = Modifier.weight(0.6f),
+                    modifier = Modifier.weight(1f),
+                )
+                PrimaryButton(
+                    text = if (sizeAvail > 0) "BUY NOW" else "SOLD OUT",
+                    enabled = sizeAvail > 0,
+                    onClick = {
+                        if (vm.startBuyNow(product, selectedSize, sizeAvail)) onBuyNow()
+                    },
+                    modifier = Modifier.weight(1f),
                 )
             }
         }
@@ -664,6 +668,7 @@ fun CartScreen(
 @Composable
 fun CheckoutScreen(
     vm: StoreViewModel,
+    isBuyNow: Boolean = false,
     onBack: () -> Unit,
     onOrderPlaced: (String) -> Unit,
 ) {
@@ -703,7 +708,7 @@ fun CheckoutScreen(
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = Ink)
             }
-            Text("Checkout", fontFamily = FontFamily.Serif, fontSize = 24.sp, color = Ink)
+            Text(if (isBuyNow) "Express Checkout" else "Checkout", fontFamily = FontFamily.Serif, fontSize = 24.sp, color = Ink)
         }
         HorizontalDivider(color = Line)
 
@@ -762,21 +767,28 @@ fun CheckoutScreen(
                     Spacer(Modifier.height(4.dp))
                     Text("Cash on Delivery (COD)", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Ink)
                     Spacer(Modifier.height(10.dp))
+                    val payableTotal = vm.checkoutTotalPaise(isBuyNow)
+                    if (isBuyNow && vm.buyNowItem != null) {
+                        val bn = vm.buyNowItem!!
+                        Text("${bn.name} (Size ${bn.size}) × ${bn.quantity}", fontSize = 12.sp, color = Muted)
+                        Spacer(Modifier.height(6.dp))
+                    }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("Total payable", color = Muted)
-                        Text(formatInr(vm.cartTotalPaise), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        Text(formatInr(payableTotal), fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     }
                 }
             }
             item {
                 PrimaryButton(
-                    text = if (submitting) "PLACING ORDER..." else "PLACE ORDER (${formatInr(vm.cartTotalPaise)})",
+                    text = if (submitting) "PLACING ORDER..." else "PLACE ORDER (${formatInr(vm.checkoutTotalPaise(isBuyNow))})",
                     enabled = !submitting,
                     onClick = {
                         errorMsg = null
                         submitting = true
                         vm.placeOrder(
                             name, email, phone, address, city, state, pin,
+                            isBuyNow = isBuyNow,
                             onSuccess = { orderNum ->
                                 submitting = false
                                 onOrderPlaced(orderNum)
