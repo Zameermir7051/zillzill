@@ -170,6 +170,39 @@ function product(int $id,bool $lock=false): ?array {return one('SELECT p.* FROM 
 function cartRows(?array $source=null): array {$rows=[];foreach(($source??cart()) as $key=>$i){$p=product((int)$i['id']);$avail=$p?productSizeAvailable($p,(string)$i['size']):0;$rows[]=['key'=>$key,'product'=>$p,'id'=>$i['id'],'size'=>$i['size'],'qty'=>$i['qty'],'avail'=>$avail,'valid'=>$p&&in_array($i['size'],sizes($p),true)&&$i['qty']<=$avail];}return $rows;}
 function totalRows(array $rows): int {$n=0;foreach($rows as $r)if($r['product'])$n+=(int)$r['product']['price_paise']*(int)$r['qty'];return $n;}
 function stateLabel(string $s): string {return ucfirst($s);}
+function paymentMethods(): array {
+ return [
+  'cod' => ['label' => 'Cash on Delivery', 'sub' => 'Pay cash or UPI when your order arrives'],
+  'upi' => ['label' => 'UPI (GPay / PhonePe / Paytm)', 'sub' => 'Instant UPI payment · gateway ready'],
+  'card' => ['label' => 'Credit / Debit Card', 'sub' => 'Visa, Mastercard, RuPay · gateway ready'],
+  'netbanking' => ['label' => 'Net Banking', 'sub' => 'All major Indian banks · gateway ready'],
+  'wallet' => ['label' => 'Wallets', 'sub' => 'Paytm, Amazon Pay, Mobikwik · gateway ready'],
+ ];
+}
+function normalizePaymentMethod(string $m): string {
+ $m = strtolower(trim($m));
+ return array_key_exists($m, paymentMethods()) ? $m : 'cod';
+}
+function paymentMethodLabel(string $m): string {
+ $methods = paymentMethods();
+ $k = normalizePaymentMethod($m);
+ return $methods[$k]['label'];
+}
+function ensurePaymentMethodSchema(): void {
+ static $ready = false;
+ if ($ready) return;
+ $ready = true;
+ global $db;
+ try {
+  $col = one("SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='orders' AND COLUMN_NAME='payment_method'");
+  if (!$col) {
+   $db->exec("ALTER TABLE orders ADD COLUMN payment_method VARCHAR(32) NOT NULL DEFAULT 'cod' AFTER payment_status");
+  }
+ } catch (Throwable $e) {
+  error_log('ZillZill payment_method alter skipped: ' . $e->getMessage());
+ }
+}
+
 function uploadImage(string $old=''): string {
  if(!isset($_FILES['image'])||$_FILES['image']['error']===UPLOAD_ERR_NO_FILE)return $old;
  $f=$_FILES['image'];if($f['error']!==UPLOAD_ERR_OK||$f['size']>2*1024*1024||!is_uploaded_file($f['tmp_name']))throw new RuntimeException('Upload a JPEG, PNG or WebP image under 2 MB.');

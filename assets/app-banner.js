@@ -113,4 +113,16 @@
 
     updateButtons();
   });
+
+  // Checkout payment method note toggle
+  var payRadios = document.querySelectorAll('[data-pay-method]');
+  var payNote = document.getElementById('pay-note');
+  if (payRadios.length && payNote) {
+    function syncPayNote() {
+      var checked = document.querySelector('[data-pay-method]:checked');
+      payNote.hidden = !checked || checked.value === 'cod';
+    }
+    payRadios.forEach(function (r) { r.addEventListener('change', syncPayNote); });
+    syncPayNote();
+  }
 })();

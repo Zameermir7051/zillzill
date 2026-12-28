@@ -1,7 +1,7 @@
 {
-  "versionCode": 3,
-  "versionName": "1.2.0",
+  "versionCode": 4,
+  "versionName": "1.3.0",
   "downloadUrl": "https://github.com/Zameermir7051/zillzill/releases/latest/download/zillzill-app.apk",
-  "releaseNotes": "Added Complete the Look styled pairings, 5-star ratings breakdown, and Write a Review form on product pages.",
+  "releaseNotes": "Added all payment methods (Cash on Delivery, UPI, Credit/Debit Card, Net Banking, and Wallets) at checkout.",
   "forceUpdate": false
 }
