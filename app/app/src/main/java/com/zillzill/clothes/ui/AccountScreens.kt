@@ -931,7 +931,7 @@ fun OrderDetailScreen(
             item {
                 Column(Modifier.fillMaxWidth().background(Color.White).border(1.dp, Line).padding(16.dp)) {
                     Text(o.orderNumber, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                    Text("Status: ${o.status.uppercase()} · Payment: ${o.paymentStatus}", fontSize = 13.sp, color = Accent)
+                    Text("Status: ${o.status.uppercase()} · ${o.paymentMethodLabel} (${o.paymentStatus})", fontSize = 13.sp, color = Accent)
                     Spacer(Modifier.height(8.dp))
                     Text(o.customerName, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text(o.address, fontSize = 13.sp, color = Muted)
