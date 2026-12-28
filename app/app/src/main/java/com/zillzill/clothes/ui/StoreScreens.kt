@@ -1089,6 +1089,7 @@ fun CheckoutScreen(
     var selectedAddressId by remember { mutableStateOf<Int?>(null) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var submitting by remember { mutableStateOf(false) }
+    var selectedPayment by remember { mutableStateOf("cod") }
 
     LaunchedEffect(vm.addresses) {
         if (address.isBlank() && vm.addresses.isNotEmpty()) {
@@ -1165,11 +1166,57 @@ fun CheckoutScreen(
             }
             item { OutlinedTextField(state, { state = it }, label = { Text("State (optional)") }, singleLine = true, shape = RectangleShape, modifier = Modifier.fillMaxWidth()) }
             item {
+                val paymentOptions = listOf(
+                    Triple("cod", "Cash on Delivery (COD)", "Pay cash or UPI when your order arrives"),
+                    Triple("upi", "UPI (GPay / PhonePe / Paytm)", "Instant UPI payment · gateway ready"),
+                    Triple("card", "Credit / Debit Card", "Visa, Mastercard, RuPay · gateway ready"),
+                    Triple("netbanking", "Net Banking", "All major Indian banks · gateway ready"),
+                    Triple("wallet", "Wallets", "Paytm, Amazon Pay, Mobikwik · gateway ready"),
+                )
                 Column(Modifier.fillMaxWidth().background(Color.White).border(1.dp, Line).padding(14.dp)) {
                     Text("PAYMENT METHOD", fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = Muted)
+                    Spacer(Modifier.height(8.dp))
+                    paymentOptions.forEach { (key, title, subtitle) ->
+                        val active = selectedPayment == key
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 8.dp)
+                                .background(if (active) CanvasBg else Color.White)
+                                .border(if (active) 1.5.dp else 1.dp, if (active) Ink else Line)
+                                .clickable { selectedPayment = key }
+                                .padding(horizontal = 10.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(
+                                selected = active,
+                                onClick = { selectedPayment = key },
+                                colors = RadioButtonDefaults.colors(selectedColor = Ink, unselectedColor = Muted),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = Ink)
+                                Text(subtitle, fontSize = 11.sp, color = Muted)
+                            }
+                        }
+                    }
+                    if (selectedPayment != "cod") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(Color(0xFFF5F1EB))
+                                .border(1.dp, Line)
+                                .padding(10.dp),
+                        ) {
+                            Text(
+                                "Online payment gateway will be connected soon. No card or bank details are collected right now—your order will be saved as Payment Pending.",
+                                fontSize = 12.sp,
+                                color = Ink,
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                    }
                     Spacer(Modifier.height(4.dp))
-                    Text("Cash on Delivery (COD)", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Ink)
-                    Spacer(Modifier.height(10.dp))
                     val payableTotal = vm.checkoutTotalPaise(isBuyNow)
                     if (isBuyNow && vm.buyNowItem != null) {
                         val bn = vm.buyNowItem!!
@@ -1192,6 +1239,7 @@ fun CheckoutScreen(
                         vm.placeOrder(
                             name, email, phone, address, city, state, pin,
                             isBuyNow = isBuyNow,
+                            paymentMethod = selectedPayment,
                             onSuccess = { orderNum ->
                                 submitting = false
                                 onOrderPlaced(orderNum)
