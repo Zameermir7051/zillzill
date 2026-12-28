@@ -9,6 +9,9 @@ on:
       - '.github/workflows/build-android.yml'
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -38,3 +41,17 @@ jobs:
           name: zillzill-android-debug-apk
           path: app/app/build/outputs/apk/debug/app-debug.apk
           retention-days: 30
+
+      - name: Publish APK to GitHub Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cp app/app/build/outputs/apk/debug/app-debug.apk zillzill-app.apk
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest zillzill-app.apk --clobber
+          else
+            gh release create latest zillzill-app.apk \
+              --title "ZillZill Android App (Latest)" \
+              --notes "Latest ZillZill Clothes Android APK for in-app updates." \
+              --latest
+          fi
