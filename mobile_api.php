@@ -899,6 +899,8 @@ try {
                     'orderNumber' => (string)$o['order_number'],
                     'status' => (string)$o['status'],
                     'paymentStatus' => (string)($o['payment_status'] ?? 'unpaid'),
+                    'paymentMethod' => normalizePaymentMethod((string)($o['payment_method'] ?? 'cod')),
+                    'paymentMethodLabel' => paymentMethodLabel((string)($o['payment_method'] ?? 'cod')),
                     'subtotalPaise' => (int)$o['subtotal_paise'],
                     'shippingPaise' => (int)$o['shipping_paise'],
                     'totalPaise' => (int)$o['total_paise'],
@@ -934,6 +936,8 @@ try {
                     'orderNumber' => (string)$o['order_number'],
                     'status' => (string)$o['status'],
                     'paymentStatus' => (string)($o['payment_status'] ?? 'unpaid'),
+                    'paymentMethod' => normalizePaymentMethod((string)($o['payment_method'] ?? 'cod')),
+                    'paymentMethodLabel' => paymentMethodLabel((string)($o['payment_method'] ?? 'cod')),
                     'customerName' => (string)$o['customer_name'],
                     'email' => (string)$o['email'],
                     'phone' => (string)$o['phone'],
@@ -997,8 +1001,11 @@ try {
                 $token = bin2hex(random_bytes(16));
                 $uid = $u ? (int)$u['id'] : null;
 
-                q('INSERT INTO orders(user_id,order_number,checkout_token,customer_name,email,phone,address,subtotal_paise,shipping_paise,total_paise) VALUES (?,?,?,?,?,?,?,?,?,?)', [
-                    $uid, $number, $token, $name, $email, $phone, $fullAddr, $subtotal, $shipping, $total
+                ensurePaymentMethodSchema();
+                $payMethod = normalizePaymentMethod((string)($b['paymentMethod'] ?? 'cod'));
+                $payLabel = paymentMethodLabel($payMethod);
+                q('INSERT INTO orders(user_id,order_number,checkout_token,customer_name,email,phone,address,subtotal_paise,shipping_paise,total_paise,payment_method) VALUES (?,?,?,?,?,?,?,?,?,?,?)', [
+                    $uid, $number, $token, $name, $email, $phone, $fullAddr, $subtotal, $shipping, $total, $payMethod
                 ]);
                 $oid = (int)$db->lastInsertId();
 
@@ -1011,10 +1018,10 @@ try {
                 }
 
                 if ($uid) {
-                    notif($uid, $oid, 'Order received: '.$number, 'Your cash-on-delivery order of '.money($total).' has been placed. Order number: '.$number.'.');
+                    notif($uid, $oid, 'Order received: '.$number, 'Your '.$payLabel.' order of '.money($total).' has been placed'.($payMethod==='cod'?'':' (payment pending — online gateway will be enabled soon)').'. Order number: '.$number.'.');
                 }
                 foreach (all("SELECT id FROM users WHERE role='admin' AND active=1") as $adm) {
-                    notif((int)$adm['id'], $oid, 'New mobile order: '.$number, $name.' placed a COD order of '.money($total).'.');
+                    notif((int)$adm['id'], $oid, 'New mobile order: '.$number, $name.' placed a '.$payLabel.' order of '.money($total).'.');
                 }
 
                 $db->commit();
@@ -1027,6 +1034,8 @@ try {
                     'subtotalPaise' => $subtotal,
                     'shippingPaise' => $shipping,
                     'totalPaise' => $total,
+                    'paymentMethod' => $payMethod,
+                    'paymentMethodLabel' => $payLabel,
                 ]);
             } catch (Throwable $txErr) {
                 $db->rollBack();
