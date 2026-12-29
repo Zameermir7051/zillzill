@@ -651,8 +651,9 @@ try {
             $pin = trim((string)($b['pin'] ?? ''));
             $isDefault = !empty($b['isDefault']) ? 1 : 0;
 
-            if ($recipient === '' || strlen($phone) < 7 || $address === '' || $city === '' || !preg_match('/^\d{6}$/', $pin)) {
-                mobileJson(['ok' => false, 'error' => 'Please enter recipient name, phone, address, city, and 6-digit PIN code.'], 400);
+            $phoneDigits = preg_replace('/\D/', '', $phone);
+            if ($recipient === '' || !preg_match('/^[+0-9() -]{7,32}$/D', $phone) || strlen($phoneDigits) < 7 || strlen($phoneDigits) > 15 || $address === '' || $city === '' || !preg_match('/^[1-9][0-9]{5}$/D', $pin)) {
+                mobileJson(['ok' => false, 'error' => 'Please enter recipient name, a valid phone number (7–15 digits), address, city, and 6-digit PIN code.'], 400);
             }
 
             $existingCount = (int)scalar('SELECT COUNT(*) FROM customer_addresses WHERE user_id=?', [$uid]);
@@ -964,10 +965,11 @@ try {
             $pin = trim((string)($b['pin'] ?? ''));
             $reqItems = $b['items'] ?? [];
 
-            if ($name === '' || !filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($phone) < 7) {
-                mobileJson(['ok' => false, 'error' => 'Please enter valid name, email, and phone number.'], 400);
+            $phoneDigits = preg_replace('/\D/', '', $phone);
+            if ($name === '' || !filter_var($email, FILTER_VALIDATE_EMAIL) || !preg_match('/^[+0-9() -]{7,32}$/D', $phone) || strlen($phoneDigits) < 7 || strlen($phoneDigits) > 15) {
+                mobileJson(['ok' => false, 'error' => 'Please enter valid name, email, and phone number (7–15 digits).'], 400);
             }
-            if ($address === '' || $city === '' || !preg_match('/^\d{6}$/', $pin)) {
+            if ($address === '' || $city === '' || !preg_match('/^[1-9][0-9]{5}$/D', $pin)) {
                 mobileJson(['ok' => false, 'error' => 'Please enter a valid street address, city, and 6-digit PIN code.'], 400);
             }
             if (!is_array($reqItems) || empty($reqItems)) {
@@ -1002,7 +1004,12 @@ try {
                 $uid = $u ? (int)$u['id'] : null;
 
                 ensurePaymentMethodSchema();
-                $payMethod = normalizePaymentMethod((string)($b['paymentMethod'] ?? 'cod'));
+                $rawPayMethod = strtolower(trim((string)($b['paymentMethod'] ?? 'cod')));
+                $payMethod = normalizePaymentMethod($rawPayMethod);
+                if (!paymentMethodEnabled($rawPayMethod)) {
+                    $db->rollBack();
+                    mobileJson(['ok' => false, 'error' => 'Selected payment method is not available yet. Please choose Cash on Delivery.'], 400);
+                }
                 $payLabel = paymentMethodLabel($payMethod);
                 q('INSERT INTO orders(user_id,order_number,checkout_token,customer_name,email,phone,address,subtotal_paise,shipping_paise,total_paise,payment_method) VALUES (?,?,?,?,?,?,?,?,?,?,?)', [
                     $uid, $number, $token, $name, $email, $phone, $fullAddr, $subtotal, $shipping, $total, $payMethod

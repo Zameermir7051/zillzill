@@ -295,10 +295,19 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    var lastCheckedPin by mutableStateOf("")
+        private set
+
     fun checkPincode(pin: String, onResult: (PincodeResponse) -> Unit) {
+        val cleanPin = pin.filter(Char::isDigit).take(6)
         viewModelScope.launch {
-            runCatching { api.checkPincode(pin, cartSubtotalPaise) }
-                .onSuccess(onResult)
+            runCatching { api.checkPincode(cleanPin, cartSubtotalPaise) }
+                .onSuccess { res ->
+                    if (res.ok && cleanPin.length == 6 && !cleanPin.startsWith("0")) {
+                        lastCheckedPin = cleanPin
+                    }
+                    onResult(res)
+                }
                 .onFailure { onResult(PincodeResponse(ok = false, error = "Enter a valid 6-digit PIN code.")) }
         }
     }
