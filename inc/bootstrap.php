@@ -172,16 +172,21 @@ function totalRows(array $rows): int {$n=0;foreach($rows as $r)if($r['product'])
 function stateLabel(string $s): string {return ucfirst($s);}
 function paymentMethods(): array {
  return [
-  'cod' => ['label' => 'Cash on Delivery', 'sub' => 'Pay cash or UPI when your order arrives'],
-  'upi' => ['label' => 'UPI (GPay / PhonePe / Paytm)', 'sub' => 'Instant UPI payment · gateway ready'],
-  'card' => ['label' => 'Credit / Debit Card', 'sub' => 'Visa, Mastercard, RuPay · gateway ready'],
-  'netbanking' => ['label' => 'Net Banking', 'sub' => 'All major Indian banks · gateway ready'],
-  'wallet' => ['label' => 'Wallets', 'sub' => 'Paytm, Amazon Pay, Mobikwik · gateway ready'],
+  'cod' => ['label' => 'Cash on Delivery', 'sub' => 'Pay cash or UPI when your order arrives', 'enabled' => true],
+  'upi' => ['label' => 'UPI (GPay / PhonePe / Paytm)', 'sub' => 'Coming soon — online gateway not connected yet', 'enabled' => false],
+  'card' => ['label' => 'Credit / Debit Card', 'sub' => 'Coming soon — online gateway not connected yet', 'enabled' => false],
+  'netbanking' => ['label' => 'Net Banking', 'sub' => 'Coming soon — online gateway not connected yet', 'enabled' => false],
+  'wallet' => ['label' => 'Wallets', 'sub' => 'Coming soon — online gateway not connected yet', 'enabled' => false],
  ];
+}
+function paymentMethodEnabled(string $m): bool {
+ $methods = paymentMethods();
+ return !empty($methods[strtolower(trim($m))]['enabled']);
 }
 function normalizePaymentMethod(string $m): string {
  $m = strtolower(trim($m));
- return array_key_exists($m, paymentMethods()) ? $m : 'cod';
+ $methods = paymentMethods();
+ return (isset($methods[$m]) && !empty($methods[$m]['enabled'])) ? $m : 'cod';
 }
 function paymentMethodLabel(string $m): string {
  $methods = paymentMethods();

@@ -120,9 +120,92 @@
   if (payRadios.length && payNote) {
     function syncPayNote() {
       var checked = document.querySelector('[data-pay-method]:checked');
-      payNote.hidden = !checked || checked.value === 'cod';
+      var anyDisabled = document.querySelector('[data-pay-method][disabled]');
+      payNote.hidden = (!checked || checked.value === 'cod') && !anyDisabled;
     }
     payRadios.forEach(function (r) { r.addEventListener('change', syncPayNote); });
     syncPayNote();
+  }
+
+  // Bag size change: immediately refresh qty max stock limit
+  document.querySelectorAll('.bag-edit-form select[name="new_size"]').forEach(function (sel) {
+    sel.addEventListener('change', function () {
+      var form = sel.closest('.bag-edit-form');
+      var qty = form ? form.querySelector('input[name="qty"]') : null;
+      var opt = sel.options[sel.selectedIndex];
+      if (!qty || !opt) return;
+      var st = parseInt(opt.getAttribute('data-stock') || '0', 10);
+      if (isNaN(st) || st < 0) st = 0;
+      qty.max = String(st);
+      var cur = parseInt(qty.value || '1', 10);
+      if (st === 0) {
+        qty.value = '0';
+      } else if (isNaN(cur) || cur > st) {
+        qty.value = String(st);
+      } else if (cur < 1) {
+        qty.value = '1';
+      }
+    });
+  });
+
+  // Phone validation (7–15 digits) on checkout & address book
+  document.querySelectorAll('input[name="phone"]').forEach(function (phoneInp) {
+    function checkPhone() {
+      var raw = phoneInp.value.trim();
+      if (!raw) {
+        phoneInp.setCustomValidity('');
+        return;
+      }
+      var allowed = /^[+0-9() -]{7,32}$/.test(raw);
+      var digits = raw.replace(/\D/g, '');
+      if (!allowed || digits.length < 7 || digits.length > 15) {
+        phoneInp.setCustomValidity('Enter a valid phone number (7 to 15 digits).');
+      } else {
+        phoneInp.setCustomValidity('');
+      }
+    }
+    phoneInp.addEventListener('input', checkPhone);
+    phoneInp.addEventListener('blur', checkPhone);
+    var form = phoneInp.closest('form');
+    if (form) form.addEventListener('submit', checkPhone);
+    checkPhone();
+  });
+
+  // Remember checked delivery PIN and carry it forward to checkout
+  var PIN_KEY = 'zz_checked_pin';
+  var pinPattern = /^[1-9][0-9]{5}$/;
+  var pdpPinForm = document.querySelector('[data-pin-form]');
+  if (pdpPinForm) {
+    var pdpPinInp = pdpPinForm.querySelector('input[name="pin"]');
+    pdpPinForm.addEventListener('submit', function () {
+      var v = (pdpPinInp && pdpPinInp.value ? pdpPinInp.value : '').trim();
+      if (pinPattern.test(v)) {
+        try { localStorage.setItem(PIN_KEY, v); } catch (e) {}
+      }
+    });
+    if (pdpPinInp && !pdpPinInp.value.trim()) {
+      try {
+        var savedPdp = localStorage.getItem(PIN_KEY) || '';
+        if (pinPattern.test(savedPdp)) pdpPinInp.value = savedPdp;
+      } catch (e) {}
+    }
+  }
+  var chkPinInp = document.querySelector('[data-checkout-pin]');
+  if (chkPinInp) {
+    chkPinInp.addEventListener('input', function () {
+      var v = chkPinInp.value.trim();
+      if (pinPattern.test(v)) {
+        try { localStorage.setItem(PIN_KEY, v); } catch (e) {}
+      }
+    });
+    if (!chkPinInp.value.trim()) {
+      try {
+        var savedChk = localStorage.getItem(PIN_KEY) || '';
+        if (pinPattern.test(savedChk)) {
+          chkPinInp.value = savedChk;
+          chkPinInp.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+      } catch (e) {}
+    }
   }
 })();
