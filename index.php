@@ -159,7 +159,46 @@ if($page==='category'){
 $headTitle=$names[$page]??'Not found';
 if($p){$headTitle=$p['name'];}
 elseif($activeCat){$headTitle=$parentCat?$parentCat['name'].' — '.$activeCat['name']:$activeCat['name'];}
-head($headTitle);
+$pageJsonLd=[];
+if($page==='product'&&$p){
+ $ldBase=rtrim((string)($config['site_url']??'https://zillzill.site.je'),'/');
+ $ldUrl=$ldBase.'/?page=product&id='.(int)$p['id'];
+ $ldImgs=[];
+ foreach(productImages($p) as $im){
+  $iu=(string)($im['url']??'');
+  if($iu!=='')$ldImgs[]=preg_match('#^https?://#i',$iu)?$iu:($ldBase.'/'.ltrim($iu,'/'));
+ }
+ $ldSizeStock=productSizeStock($p);
+ $ldAnyIn=false;foreach($ldSizeStock as $ldInfo){if($ldInfo['stock']>0){$ldAnyIn=true;break;}}
+ $ldRating=productRatingStats((int)$p['id']);
+ $ldProd=[
+  '@context'=>'https://schema.org',
+  '@type'=>'Product',
+  'name'=>(string)$p['name'],
+  'sku'=>(string)$p['sku'],
+  'description'=>trim(strip_tags((string)$p['description'])),
+  'color'=>(string)$p['color'],
+  'brand'=>['@type'=>'Brand','name'=>'ZillZill Clothes'],
+  'offers'=>[
+   '@type'=>'Offer',
+   'url'=>$ldUrl,
+   'priceCurrency'=>'INR',
+   'price'=>number_format(((int)$p['price_paise'])/100,2,'.',''),
+   'availability'=>$ldAnyIn?'https://schema.org/InStock':'https://schema.org/OutOfStock',
+   'itemCondition'=>'https://schema.org/NewCondition',
+  ],
+ ];
+ if($ldImgs)$ldProd['image']=$ldImgs;
+ if($ldRating['count']>0){
+  $ldProd['aggregateRating']=[
+   '@type'=>'AggregateRating',
+   'ratingValue'=>round((float)$ldRating['avg'],1),
+   'reviewCount'=>(int)$ldRating['count'],
+  ];
+ }
+ $pageJsonLd[]=$ldProd;
+}
+head($headTitle,false,$pageJsonLd);
 ?>
 <main id="main">
 <?php if($page==='home'):?>
@@ -522,6 +561,7 @@ case 'product':
   $selectedSize=$onlyKey;$selectedStock=(int)$sizeStock[$onlyKey]['stock'];
  }
  $anyInStock=false;foreach($sizeStock as $szInfo){if($szInfo['stock']>0){$anyInStock=true;break;}}
+ $allOut=!$anyInStock||($selectedSize!==''&&$selectedStock<=0);
  $inWishlist=$u&&one('SELECT product_id FROM wishlist WHERE user_id=? AND product_id=?',[$u['id'],$p['id']]);
  $shareUrl=rtrim((string)($config['site_url']??''),'/').'/?page=product&id='.(int)$p['id'];
  $totalLookPaise=(int)$p['price_paise'];foreach($lookItems as $li)$totalLookPaise+=(int)$li['price_paise'];
@@ -618,18 +658,18 @@ case 'product':
     </p>
    </div>
 
-   <form method="post" class="formbox pdp-add-form" id="pdp-add-form" <?=($selectedSize!==''&&$selectedStock<=0)?'hidden':''?>>
+   <form method="post" class="formbox pdp-add-form" id="pdp-add-form" <?=$allOut?'hidden':''?>>
     <?php action('add')?>
     <input type="hidden" name="id" value="<?=$p['id']?>">
     <input type="hidden" name="size" id="pdp-size-input" value="<?=e($selectedSize)?>">
     <div class="pdp-buy-row">
      <label class="pdp-qty-label">Qty<input type="number" name="qty" id="pdp-qty-input" value="1" min="1" max="<?=max(1,min(20,$selectedStock>0?$selectedStock:1))?>" required></label>
-     <button type="submit" class="btn pdp-add-btn" id="pdp-add-btn" <?=($selectedSize!==''&&$selectedStock<=0)?'disabled':''?>>Add to bag</button>
+     <button type="submit" class="btn pdp-add-btn" id="pdp-add-btn" <?=$allOut?'disabled':''?>>Add to bag</button>
     </div>
-    <button type="submit" name="buy_now" value="1" class="btn pdp-buy-now-btn" id="pdp-buy-now-btn" <?=($selectedSize!==''&&$selectedStock<=0)?'disabled':''?>>Buy now</button>
+    <button type="submit" name="buy_now" value="1" class="btn pdp-buy-now-btn" id="pdp-buy-now-btn" <?=$allOut?'disabled':''?>>Buy now</button>
    </form>
 
-   <div class="pdp-bis-box" id="pdp-bis-box" <?=($selectedSize!==''&&$selectedStock<=0)?'':'hidden'?>>
+   <div class="pdp-bis-box" id="pdp-bis-box" <?=$allOut?'':'hidden'?>>
     <strong>Notify me when back in stock</strong>
     <p class="small">Enter your email to get an instant alert when size <span id="pdp-bis-size-label"><?=e($selectedSize)?></span> is restocked.</p>
     <form method="post" class="pdp-bis-form">
@@ -835,8 +875,8 @@ case 'product':
    <span id="pdp-sticky-size"><?=$selectedSize!==''?'Size '.e($selectedSize):'Choose size'?></span>
   </div>
   <div class="pdp-sticky-actions">
-   <button type="button" class="btn light pdp-sticky-cta" id="pdp-sticky-cta"><?=$selectedSize!==''&&$selectedStock<=0?'Notify me':'Add to bag'?></button>
-   <button type="button" class="btn pdp-sticky-buy" id="pdp-sticky-buy" <?=($selectedSize!==''&&$selectedStock<=0)?'hidden':''?>>Buy now</button>
+   <button type="button" class="btn light pdp-sticky-cta" id="pdp-sticky-cta"><?=$allOut?'Notify me':'Add to bag'?></button>
+   <button type="button" class="btn pdp-sticky-buy" id="pdp-sticky-buy" <?=$allOut?'hidden':''?>>Buy now</button>
   </div>
  </div>
  <link rel="stylesheet" href="/assets/buy-now.css">
@@ -844,7 +884,7 @@ case 'product':
  <?php break;
 case 'cart':
  $rows=cartRows();$total=totalRows($rows);$valid=$rows&&!in_array(false,array_column($rows,'valid'),true);?>
- <h1>Your shopping bag</h1><?php if(!$rows):?><div class="empty">Your bag is empty. <a class="textlink" href="/?page=shop">Continue shopping</a></div><?php else:?><div class="two-col"><div><?php foreach($rows as $r):$x=$r['product'];$maxQty=max(0,min(20,(int)($r['avail']??0)));$pSizeMap=$x?productSizeStock($x):[];?><article class="bag-row"><?php if($x):?><a href="/?page=product&id=<?=(int)$x['id']?>"><img src="<?=e($x['image'])?>" alt="<?=e($x['name'])?>"></a><?php endif;?><div><strong><a href="/?page=product&id=<?=(int)($x['id']??0)?>"><?=e($x['name']??'Unavailable product')?></a></strong><p><?=e($r['size'])?> · <?=$x?money($x['price_paise']):''?><?php if($x&&$maxQty>0&&$maxQty<=5):?> · <span class="low-stock-note">Only <?=$maxQty?> left</span><?php endif;?></p><?php if(!$r['valid']):?><p class="error">Only <?=$maxQty?> available in size <?=e($r['size'])?>. Adjust quantity or switch size.</p><?php endif;?><form class="inline-form bag-edit-form" method="post"><?php action('cart_update')?><input type="hidden" name="key" value="<?=e($r['key'])?>"><?php if(count($pSizeMap)>1):?><label>Size<select name="new_size"><?php foreach($pSizeMap as $szK=>$szV):?><option value="<?=e($szK)?>" <?=$szK===$r['size']?'selected':''?> <?=$szV['stock']<=0&&$szK!==$r['size']?'disabled':''?>><?=e($szK)?><?=$szV['stock']<=0?' (Out)':''?></option><?php endforeach;?></select></label><?php endif;?><label>Qty<input type="number" name="qty" min="0" max="<?=$maxQty?>" value="<?=$r['qty']?>" required></label><button class="btn light">Update</button></form><form method="post"><?php action('cart_update')?><input type="hidden" name="key" value="<?=e($r['key'])?>"><input type="hidden" name="qty" value="0"><button class="linkbutton">Remove</button></form></div></article><?php endforeach;?></div><aside class="summary"><h2>Order summary</h2><p>Subtotal: <strong><?=money($total)?></strong></p><p>Shipping: <?=money(setting('shipping_paise','0'))?></p><p>Total: <strong><?=money($total+(int)setting('shipping_paise','0'))?></strong></p><?php if($valid&&setting('store_open')==='1'):?><a class="btn" href="/?page=checkout">Checkout</a><?php else:?><p>Checkout unavailable. Review your bag or check back later.</p><?php endif;?></aside></div><?php endif;break;
+ <h1>Your shopping bag</h1><?php if(!$rows):?><div class="empty">Your bag is empty. <a class="textlink" href="/?page=shop">Continue shopping</a></div><?php else:?><div class="two-col"><div><?php foreach($rows as $r):$x=$r['product'];$maxQty=max(0,min(20,(int)($r['avail']??0)));$pSizeMap=$x?productSizeStock($x):[];?><article class="bag-row"><?php if($x):?><a href="/?page=product&id=<?=(int)$x['id']?>"><img src="<?=e($x['image'])?>" alt="<?=e($x['name'])?>"></a><?php endif;?><div><strong><a href="/?page=product&id=<?=(int)($x['id']??0)?>"><?=e($x['name']??'Unavailable product')?></a></strong><p><?=e($r['size'])?> · <?=$x?money($x['price_paise']):''?><?php if($x&&$maxQty>0&&$maxQty<=5):?> · <span class="low-stock-note">Only <?=$maxQty?> left</span><?php endif;?></p><?php if(!$r['valid']):?><p class="error">Only <?=$maxQty?> available in size <?=e($r['size'])?>. Adjust quantity or switch size.</p><?php endif;?><form class="inline-form bag-edit-form" method="post"><?php action('cart_update')?><input type="hidden" name="key" value="<?=e($r['key'])?>"><?php if(count($pSizeMap)>1):?><label>Size<select name="new_size"><?php foreach($pSizeMap as $szK=>$szV):?><option value="<?=e($szK)?>" data-stock="<?=max(0,min(20,(int)$szV['stock']))?>" <?=$szK===$r['size']?'selected':''?> <?=$szV['stock']<=0&&$szK!==$r['size']?'disabled':''?>><?=e($szK)?><?=$szV['stock']<=0?' (Out)':''?></option><?php endforeach;?></select></label><?php endif;?><label>Qty<input type="number" name="qty" min="0" max="<?=$maxQty?>" value="<?=$r['qty']?>" required></label><button class="btn light">Update</button></form><form method="post"><?php action('cart_update')?><input type="hidden" name="key" value="<?=e($r['key'])?>"><input type="hidden" name="qty" value="0"><button class="linkbutton">Remove</button></form></div></article><?php endforeach;?></div><aside class="summary"><h2>Order summary</h2><p>Subtotal: <strong><?=money($total)?></strong></p><p>Shipping: <?=money(setting('shipping_paise','0'))?></p><p>Total: <strong><?=money($total+(int)setting('shipping_paise','0'))?></strong></p><?php if($valid&&setting('store_open')==='1'):?><a class="btn" href="/?page=checkout">Checkout</a><?php else:?><p>Checkout unavailable. Review your bag or check back later.</p><?php endif;?></aside></div><?php endif;break;
 case 'checkout':
  $isBuyNow=(($_GET['mode']??'')==='buy_now');
  $rows=$isBuyNow?cartRows(buyNowItems()):cartRows();
@@ -858,7 +898,7 @@ case 'checkout':
  <h1><?=$isBuyNow?($u?'Express checkout':'Guest express checkout'):($u?'Checkout':'Guest checkout')?></h1>
  <?php if($isBuyNow&&cart()):?><div class="guest-banner"><strong>Direct Buy Now checkout</strong> — items currently in your shopping bag will remain saved.</div><?php endif;?>
  <?php if(!$u):?><div class="guest-banner"><strong>Checking out as a guest</strong> — no account needed. Already have one? <a class="textlink" href="/?page=login&amp;next=<?=$isBuyNow?'checkout_buy_now':'checkout'?>">Sign in</a> to use saved addresses and return straight here.</div><?php endif;?>
- <div class="two-col"><div><?php if($u)checkoutAddressSelector($savedAddresses,$delivery,$isBuyNow);?><form class="formbox" method="post"><?php action('place_order')?><input type="hidden" name="mode" value="<?=$isBuyNow?'buy_now':'cart'?>"><input type="hidden" name="token" value="<?=e($_SESSION['checkout_token'])?>"><h2>Delivery details</h2><?php field('name','Full name',$delivery['recipient']??($u['name']??''),'text',true,120);if(!$u){field('email','Email address (for order confirmation & tracking)','','email',true,254);}field('phone','Phone number',$delivery['phone']??'','tel',true,32);?><label>Delivery address<textarea name="address" required maxlength="1000"><?=e($delivery['address']??'')?></textarea></label><?php field('city','City',$delivery['city']??'','text',true,120);field('region','State / union territory',$delivery['region']??'','text',true,120);?><label>PIN code<input name="pin" id="checkout-pin-input" type="text" inputmode="numeric" pattern="[1-9][0-9]{5}" title="Enter a valid 6-digit Indian PIN code starting with 1–9" value="<?=e($initPin)?>" maxlength="6" data-checkout-pin data-subtotal="<?=$subtotal?>" required></label><div class="checkout-eta-box" id="checkout-eta-box" <?=$initEta&&!empty($initEta['ok'])?'':'hidden'?>><?php if($initEta&&!empty($initEta['ok'])):?><strong>Estimated delivery: <?=e($initEta['eta'])?></strong> <span>(<?=e($initEta['zone'])?> · <?=e($initEta['speed'])?>)</span><?php endif;?></div><h3>Payment method</h3><div class="pay-methods" role="radiogroup" aria-label="Payment method"><?php foreach(paymentMethods() as $pk=>$pm):?><label class="pay-option"><input type="radio" name="payment_method" value="<?=e($pk)?>" <?=$pk==='cod'?'checked':''?> data-pay-method><span class="pay-option-body"><strong><?=e($pm['label'])?></strong><small><?=e($pm['sub'])?></small></span></label><?php endforeach;?></div><p class="pay-note" id="pay-note" hidden>Online payment gateway will be connected soon. No card or bank details are collected right now—your order will be saved as Payment Pending.</p><label class="check"><input type="checkbox" name="agree" value="1" required>I have reviewed the <a href="/?page=policy" target="_blank" rel="noopener">shipping and returns policy</a>.</label><button class="btn">Place order · <?=money($subtotal+$shipping)?></button></form></div><aside class="summary"><h2>Order summary</h2><?php foreach($rows as $r):?><p><?=e($r['product']['name'])?> (<?=e($r['size'])?>) × <?=$r['qty']?> · <?=money($r['product']['price_paise']*$r['qty'])?></p><?php endforeach;?><hr><p>Subtotal: <?=money($subtotal)?></p><p>Shipping: <?=money($shipping)?></p><p class="small" id="checkout-summary-eta"><?=$initEta&&!empty($initEta['ok'])?'Est. delivery: '.e($initEta['eta']):'Enter your 6-digit PIN for delivery date'?></p><h3>Total: <?=money($subtotal+$shipping)?></h3></aside></div><?php break;
+ <div class="two-col"><div><?php if($u)checkoutAddressSelector($savedAddresses,$delivery,$isBuyNow);?><form class="formbox" method="post"><?php action('place_order')?><input type="hidden" name="mode" value="<?=$isBuyNow?'buy_now':'cart'?>"><input type="hidden" name="token" value="<?=e($_SESSION['checkout_token'])?>"><h2>Delivery details</h2><?php field('name','Full name',$delivery['recipient']??($u['name']??''),'text',true,120);if(!$u){field('email','Email address (for order confirmation & tracking)','','email',true,254);}?><label>Phone number<input name="phone" type="tel" inputmode="tel" autocomplete="shipping tel" minlength="7" maxlength="32" pattern="[+0-9() -]{7,32}" title="Enter a valid phone number (7–15 digits)" value="<?=e($delivery['phone']??'')?>" required></label><?php ?><label>Delivery address<textarea name="address" required maxlength="1000"><?=e($delivery['address']??'')?></textarea></label><?php field('city','City',$delivery['city']??'','text',true,120);field('region','State / union territory',$delivery['region']??'','text',true,120);?><label>PIN code<input name="pin" id="checkout-pin-input" type="text" inputmode="numeric" pattern="[1-9][0-9]{5}" title="Enter a valid 6-digit Indian PIN code starting with 1–9" value="<?=e($initPin)?>" maxlength="6" data-checkout-pin data-subtotal="<?=$subtotal?>" required></label><div class="checkout-eta-box" id="checkout-eta-box" <?=$initEta&&!empty($initEta['ok'])?'':'hidden'?>><?php if($initEta&&!empty($initEta['ok'])):?><strong>Estimated delivery: <?=e($initEta['eta'])?></strong> <span>(<?=e($initEta['zone'])?> · <?=e($initEta['speed'])?>)</span><?php endif;?></div><h3>Payment method</h3><div class="pay-methods" role="radiogroup" aria-label="Payment method"><?php foreach(paymentMethods() as $pk=>$pm):$pmOn=!empty($pm['enabled']);?><label class="pay-option<?=$pmOn?'':' is-disabled'?>"><input type="radio" name="payment_method" value="<?=e($pk)?>" <?=$pk==='cod'?'checked':''?> <?=$pmOn?'':'disabled'?> data-pay-method><span class="pay-option-body"><strong><?=e($pm['label'])?><?php if(!$pmOn):?><span class="pay-soon-badge">Coming soon</span><?php endif;?></strong><small><?=e($pm['sub'])?></small></span></label><?php endforeach;?></div><p class="pay-note" id="pay-note">Online payments (UPI, cards, net banking &amp; wallets) will be enabled once the payment gateway is connected. Please use Cash on Delivery for now.</p><label class="check"><input type="checkbox" name="agree" value="1" required>I have reviewed the <a href="/?page=policy" target="_blank" rel="noopener">shipping and returns policy</a>.</label><button class="btn">Place order · <?=money($subtotal+$shipping)?></button></form></div><aside class="summary"><h2>Order summary</h2><?php foreach($rows as $r):?><p><?=e($r['product']['name'])?> (<?=e($r['size'])?>) × <?=$r['qty']?> · <?=money($r['product']['price_paise']*$r['qty'])?></p><?php endforeach;?><hr><p>Subtotal: <?=money($subtotal)?></p><p>Shipping: <?=money($shipping)?></p><p class="small" id="checkout-summary-eta"><?=$initEta&&!empty($initEta['ok'])?'Est. delivery: '.e($initEta['eta']):'Enter your 6-digit PIN for delivery date'?></p><h3>Total: <?=money($subtotal+$shipping)?></h3></aside></div><?php break;
 case 'login':
  $nextDest=trim((string)($_GET['next']??''));
  if(!preg_match('/^(?:checkout|checkout_buy_now|cart|wishlist|account|orders)$/',$nextDest))$nextDest='';
@@ -996,7 +1036,7 @@ case 'invoice':
    <div>
     <div class="eyebrow">Tax Invoice / Order Receipt</div>
     <h1>ZillZill Clothes</h1>
-    <p class="small">India · Cash on Delivery Order</p>
+    <p class="small">India · <?=e(paymentMethodLabel((string)($o['payment_method']??'cod')))?></p>
    </div>
    <div class="invoice-meta">
     <p><strong>Invoice #:</strong> <?=e($o['order_number'])?></p>
@@ -1122,9 +1162,8 @@ case 'ticket':
 case 'policy':?>
  <h1>Shipping and returns</h1>
  <div class="copy">
-  <?php if(trim((string)setting('policy'))!==''):?><p><?=nl2br(e(setting('policy')))?></p><?php endif;?>
   <h2>Shipping &amp; delivery</h2>
-  <p>Orders across India typically arrive within <strong>2–4 business days</strong> in metro cities and <strong>3–7 business days</strong> across other PIN codes. Current shipping fee: <strong><?=money(setting('shipping_paise','0'))?></strong>. Payment is via Cash on Delivery.</p>
+  <p>Orders across India typically arrive within <strong>2–4 business days</strong> in metro cities and <strong>3–7 business days</strong> across other PIN codes. Current shipping fee: <strong><?=money(setting('shipping_paise','0'))?></strong>. Payment is currently via Cash on Delivery (online payment methods coming soon).</p>
   <h2>Easy 7-day returns &amp; exchanges</h2>
   <p>You can request a <strong>return or size exchange within 7 days of delivery</strong> directly from your <a class="textlink" href="/?page=order">Order Tracking</a> page (or via <a class="textlink" href="/?page=contact">Contact &amp; support</a>).</p>
   <ul>
