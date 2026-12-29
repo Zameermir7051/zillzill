@@ -43,6 +43,8 @@ import com.zillzill.clothes.data.RatingBreakdownDto
 import com.zillzill.clothes.data.formatInr
 import com.zillzill.clothes.ui.theme.*
 
+private data class CheckoutPaymentOption(val key: String, val title: String, val subtitle: String, val enabled: Boolean)
+
 @Composable
 fun HomeScreen(
     vm: StoreViewModel,
@@ -1085,7 +1087,7 @@ fun CheckoutScreen(
     var address by remember { mutableStateOf("") }
     var city by remember { mutableStateOf("") }
     var state by remember { mutableStateOf("") }
-    var pin by remember { mutableStateOf("") }
+    var pin by remember { mutableStateOf(vm.lastCheckedPin) }
     var selectedAddressId by remember { mutableStateOf<Int?>(null) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var submitting by remember { mutableStateOf(false) }
@@ -1100,7 +1102,7 @@ fun CheckoutScreen(
             address = def.address
             city = def.city
             state = def.region
-            pin = def.pin
+            if (def.pin.isNotBlank()) pin = def.pin
         }
     }
 
@@ -1167,55 +1169,81 @@ fun CheckoutScreen(
             item { OutlinedTextField(state, { state = it }, label = { Text("State (optional)") }, singleLine = true, shape = RectangleShape, modifier = Modifier.fillMaxWidth()) }
             item {
                 val paymentOptions = listOf(
-                    Triple("cod", "Cash on Delivery (COD)", "Pay cash or UPI when your order arrives"),
-                    Triple("upi", "UPI (GPay / PhonePe / Paytm)", "Instant UPI payment · gateway ready"),
-                    Triple("card", "Credit / Debit Card", "Visa, Mastercard, RuPay · gateway ready"),
-                    Triple("netbanking", "Net Banking", "All major Indian banks · gateway ready"),
-                    Triple("wallet", "Wallets", "Paytm, Amazon Pay, Mobikwik · gateway ready"),
+                    CheckoutPaymentOption("cod", "Cash on Delivery (COD)", "Pay cash or UPI when your order arrives", true),
+                    CheckoutPaymentOption("upi", "UPI (GPay / PhonePe / Paytm)", "Instant UPI payment · coming soon", false),
+                    CheckoutPaymentOption("card", "Credit / Debit Card", "Visa, Mastercard, RuPay · coming soon", false),
+                    CheckoutPaymentOption("netbanking", "Net Banking", "All major Indian banks · coming soon", false),
+                    CheckoutPaymentOption("wallet", "Wallets", "Paytm, Amazon Pay, Mobikwik · coming soon", false),
                 )
                 Column(Modifier.fillMaxWidth().background(Color.White).border(1.dp, Line).padding(14.dp)) {
                     Text("PAYMENT METHOD", fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = Muted)
                     Spacer(Modifier.height(8.dp))
-                    paymentOptions.forEach { (key, title, subtitle) ->
-                        val active = selectedPayment == key
+                    paymentOptions.forEach { opt ->
+                        val active = opt.enabled && selectedPayment == opt.key
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(bottom = 8.dp)
-                                .background(if (active) CanvasBg else Color.White)
+                                .background(
+                                    when {
+                                        !opt.enabled -> Color(0xFFF7F5F2)
+                                        active -> CanvasBg
+                                        else -> Color.White
+                                    }
+                                )
                                 .border(if (active) 1.5.dp else 1.dp, if (active) Ink else Line)
-                                .clickable { selectedPayment = key }
+                                .clickable(enabled = opt.enabled) { selectedPayment = opt.key }
                                 .padding(horizontal = 10.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             RadioButton(
                                 selected = active,
-                                onClick = { selectedPayment = key },
-                                colors = RadioButtonDefaults.colors(selectedColor = Ink, unselectedColor = Muted),
+                                enabled = opt.enabled,
+                                onClick = { if (opt.enabled) selectedPayment = opt.key },
+                                colors = RadioButtonDefaults.colors(
+                                    selectedColor = Ink,
+                                    unselectedColor = Muted,
+                                    disabledSelectedColor = Muted,
+                                    disabledUnselectedColor = Line,
+                                ),
                             )
                             Spacer(Modifier.width(6.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = Ink)
-                                Text(subtitle, fontSize = 11.sp, color = Muted)
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        opt.title,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 14.sp,
+                                        color = if (opt.enabled) Ink else Muted,
+                                    )
+                                    if (!opt.enabled) {
+                                        Box(
+                                            modifier = Modifier
+                                                .background(Color(0xFFEBE6DE))
+                                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                                        ) {
+                                            Text("COMING SOON", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Muted, letterSpacing = 0.4.sp)
+                                        }
+                                    }
+                                }
+                                Text(opt.subtitle, fontSize = 11.sp, color = Muted)
                             }
                         }
                     }
-                    if (selectedPayment != "cod") {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(Color(0xFFF5F1EB))
-                                .border(1.dp, Line)
-                                .padding(10.dp),
-                        ) {
-                            Text(
-                                "Online payment gateway will be connected soon. No card or bank details are collected right now—your order will be saved as Payment Pending.",
-                                fontSize = 12.sp,
-                                color = Ink,
-                            )
-                        }
-                        Spacer(Modifier.height(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFFF5F1EB))
+                            .border(1.dp, Line)
+                            .padding(10.dp),
+                    ) {
+                        Text(
+                            "Online payments (UPI, cards, net banking & wallets) will be enabled once the payment gateway is connected. Please use Cash on Delivery for now.",
+                            fontSize = 12.sp,
+                            color = Ink,
+                        )
                     }
+                    Spacer(Modifier.height(8.dp))
                     Spacer(Modifier.height(4.dp))
                     val payableTotal = vm.checkoutTotalPaise(isBuyNow)
                     if (isBuyNow && vm.buyNowItem != null) {
@@ -1234,6 +1262,21 @@ fun CheckoutScreen(
                     text = if (submitting) "PLACING ORDER..." else "PLACE ORDER (${formatInr(vm.checkoutTotalPaise(isBuyNow))})",
                     enabled = !submitting,
                     onClick = {
+                        val trimmedPhone = phone.trim()
+                        val phoneDigits = trimmedPhone.filter(Char::isDigit)
+                        val phoneAllowed = Regex("^[+0-9() -]{7,32}$").matches(trimmedPhone)
+                        val cleanPin = pin.trim()
+                        val pinValid = Regex("^[1-9][0-9]{5}$").matches(cleanPin)
+                        when {
+                            !phoneAllowed || phoneDigits.length < 7 || phoneDigits.length > 15 -> {
+                                errorMsg = "Please enter a valid phone number (7–15 digits)."
+                                return@PrimaryButton
+                            }
+                            !pinValid -> {
+                                errorMsg = "Please enter a valid 6-digit Indian PIN code."
+                                return@PrimaryButton
+                            }
+                        }
                         errorMsg = null
                         submitting = true
                         vm.placeOrder(
