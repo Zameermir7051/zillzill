@@ -96,10 +96,14 @@ fun AccountScreen(
     onTrackOrder: (String) -> Unit,
 ) {
     LaunchedEffect(vm.user?.id) {
-        if (vm.user != null) vm.refreshMe()
+        if (vm.user != null) {
+            vm.refreshMe()
+            vm.loadOrders()
+        }
     }
 
     var trackNumber by remember { mutableStateOf("") }
+    var showOrderPicker by remember { mutableStateOf(false) }
     LazyColumn(
         modifier = Modifier.fillMaxSize().background(CanvasBg),
         contentPadding = PaddingValues(16.dp),
@@ -238,18 +242,91 @@ fun AccountScreen(
 
         item {
             Spacer(Modifier.height(8.dp))
+            val hasOrders = vm.user != null && vm.orders.isNotEmpty()
             Column(Modifier.fillMaxWidth().background(Color.White).border(1.dp, Line).padding(16.dp)) {
-                Text("TRACK AN ORDER", fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = Muted)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("TRACK AN ORDER", fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = Muted)
+                    if (hasOrders) {
+                        Text(
+                            text = "SELECT ORDER (${vm.orders.size})",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.6.sp,
+                            color = Accent,
+                            modifier = Modifier.clickable { showOrderPicker = !showOrderPicker },
+                        )
+                    }
+                }
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        value = trackNumber,
-                        onValueChange = { trackNumber = it },
-                        placeholder = { Text("ZZ-XXXXXXXXXXXX") },
-                        singleLine = true,
-                        shape = RectangleShape,
-                        modifier = Modifier.weight(1f),
-                    )
+                    Box(modifier = Modifier.weight(1f)) {
+                        OutlinedTextField(
+                            value = trackNumber,
+                            onValueChange = { trackNumber = it },
+                            placeholder = { Text("ZZ-XXXXXXXXXXXX") },
+                            singleLine = true,
+                            shape = RectangleShape,
+                            trailingIcon = if (hasOrders) {
+                                {
+                                    IconButton(onClick = { showOrderPicker = !showOrderPicker }) {
+                                        Icon(
+                                            imageVector = if (showOrderPicker) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
+                                            contentDescription = "Select an order",
+                                            tint = Ink,
+                                        )
+                                    }
+                                }
+                            } else null,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        if (hasOrders) {
+                            DropdownMenu(
+                                expanded = showOrderPicker,
+                                onDismissRequest = { showOrderPicker = false },
+                                modifier = Modifier.background(Color.White).border(1.dp, Line),
+                            ) {
+                                vm.orders.forEach { order ->
+                                    val statusLabel = order.status
+                                        .replace('_', ' ')
+                                        .replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
+                                    val datePart = order.createdAt.take(10)
+                                    DropdownMenuItem(
+                                        text = {
+                                            Column {
+                                                Text(
+                                                    text = order.orderNumber,
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = Ink,
+                                                )
+                                                Text(
+                                                    text = buildString {
+                                                        append(statusLabel)
+                                                        append(" · ")
+                                                        append(formatInr(order.totalPaise))
+                                                        if (datePart.isNotBlank()) {
+                                                            append(" · ")
+                                                            append(datePart)
+                                                        }
+                                                    },
+                                                    fontSize = 11.sp,
+                                                    color = Muted,
+                                                )
+                                            }
+                                        },
+                                        onClick = {
+                                            trackNumber = order.orderNumber
+                                            showOrderPicker = false
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
                     PrimaryButton(
                         text = "TRACK",
                         onClick = { if (trackNumber.isNotBlank()) onTrackOrder(trackNumber.trim()) },
